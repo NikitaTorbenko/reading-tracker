@@ -1,0 +1,119 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from 'vue';
+import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser';
+import { Camera, X } from 'lucide-vue-next';
+import { isValidIsbn, normalizeIsbn } from '../../book-search/utils/isbn';
+
+const props = defineProps<{ open: boolean }>();
+const emit = defineEmits<{ close: []; detected: [isbn: string] }>();
+
+const videoRef = ref<HTMLVideoElement | null>(null);
+const devices = ref<MediaDeviceInfo[]>([]);
+const selectedDeviceId = ref('');
+const error = ref<string | null>(null);
+const scanning = ref(false);
+let controls: IScannerControls | null = null;
+
+function stop() {
+  controls?.stop();
+  controls = null;
+  scanning.value = false;
+}
+
+async function start() {
+  stop();
+  error.value = null;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    error.value = 'Камера недоступна в этом браузере или без защищённого соединения (HTTPS).';
+    return;
+  }
+  if (!videoRef.value) return;
+  scanning.value = true;
+  try {
+    const reader = new BrowserMultiFormatReader();
+    controls = await reader.decodeFromVideoDevice(
+      selectedDeviceId.value || undefined,
+      videoRef.value,
+      (result) => {
+        if (!result) return;
+        const text = normalizeIsbn(result.getText());
+        if (!isValidIsbn(text)) return;
+        stop();
+        emit('detected', text);
+        emit('close');
+      },
+    );
+    devices.value = await BrowserMultiFormatReader.listVideoInputDevices();
+  } catch (err) {
+    scanning.value = false;
+    error.value =
+      err instanceof Error
+        ? `Не удалось открыть камеру: ${err.message}`
+        : 'Не удалось открыть камеру. Проверьте разрешения браузера.';
+  }
+}
+
+function close() {
+  stop();
+  emit('close');
+}
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) void start();
+    else stop();
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(stop);
+</script>
+
+<template>
+  <Teleport to="body">
+    <div
+      v-if="open"
+      class="dialog-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Сканирование ISBN"
+      @click.self="close"
+    >
+      <div class="dialog dialog-sm scanner-dialog">
+        <header class="dialog-header">
+          <div>
+            <p class="dialog-eyebrow">Библиотека</p>
+            <h2 class="dialog-title">Сканировать ISBN</h2>
+          </div>
+          <button type="button" class="icon-btn" aria-label="Закрыть" @click="close">
+            <X :size="20" />
+          </button>
+        </header>
+
+        <div class="scanner-body">
+          <div class="scanner-video-wrap">
+            <video ref="videoRef" class="scanner-video" muted playsinline></video>
+            <div v-if="!scanning && !error" class="scanner-overlay">
+              <Camera :size="28" />
+              <span>Запуск камеры…</span>
+            </div>
+          </div>
+
+          <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
+          <p v-else class="palette-hint">Наведите камеру на штрихкод на обороте книги.</p>
+
+          <label v-if="devices.length > 1" class="field">
+            <span class="field-label">Камера</span>
+            <select v-model="selectedDeviceId" class="input" @change="start">
+              <option value="">Камера по умолчанию</option>
+              <option v-for="device in devices" :key="device.deviceId" :value="device.deviceId">
+                {{ device.label || 'Камера' }}
+              </option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>

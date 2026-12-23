@@ -1,0 +1,191 @@
+﻿import { defineStore } from 'pinia';
+import {
+  bookRatingProfileRepository,
+  criterionRatingsRepository,
+  ratingCriteriaRepository,
+  ratingPresetsRepository,
+  type BookRatingProfile,
+} from '../repositories/rating.repository';
+import type {
+  BookCriterionRating,
+  RatingCriterion,
+  RatingCriterionInput,
+  RatingPreset,
+  RatingPresetInput,
+} from '../types/rating';
+
+export const DEFAULT_RATING_CRITERIA: RatingCriterionInput[] = [
+  { name: 'Сюжет', description: 'Захватывает ли история, логичность и повороты', min: 0, max: 10, step: 1, weight: 1, visualization: 'slider', sortOrder: 0, isDefault: true },
+  { name: 'Персонажи', description: 'Глубина, развитие и убедительность героев', min: 0, max: 10, step: 1, weight: 1, visualization: 'slider', sortOrder: 1, isDefault: true },
+  { name: 'Эмоции', description: 'Насколько книга затронула и вызвала отклик', min: 0, max: 10, step: 1, weight: 1, visualization: 'slider', sortOrder: 2, isDefault: true },
+  { name: 'Страсть', description: 'Накал чувств и страстных линий', min: 0, max: 10, step: 1, weight: 1, visualization: 'slider', sortOrder: 3, isDefault: true },
+  { name: 'Жестокость', description: 'Интенсивность тяжёлых сцен (оценка выразительности, не одобрения)', min: 0, max: 10, step: 1, weight: 1, visualization: 'slider', sortOrder: 4, isDefault: true },
+  { name: 'Атмосфера', description: 'Мир, настроение и погружение', min: 0, max: 10, step: 1, weight: 1, visualization: 'slider', sortOrder: 5, isDefault: true },
+  { name: 'Динамика', description: 'Темп и ритм повествования', min: 0, max: 10, step: 1, weight: 1, visualization: 'slider', sortOrder: 6, isDefault: true },
+  { name: 'Финал', description: 'Завершение и послевкусие', min: 0, max: 10, step: 1, weight: 1, visualization: 'slider', sortOrder: 7, isDefault: true },
+];
+
+interface RatingState {
+  criteria: RatingCriterion[];
+  presets: RatingPreset[];
+  isLoading: boolean;
+  isInitialized: boolean;
+  error: string | null;
+  bookRatings: Record<string, BookCriterionRating[]>;
+  bookProfiles: Record<string, BookRatingProfile | null>;
+}
+
+export const useRatingStore = defineStore('rating', {
+  state: (): RatingState => ({
+    criteria: [],
+    presets: [],
+    isLoading: false,
+    isInitialized: false,
+    error: null,
+    bookRatings: {},
+    bookProfiles: {},
+  }),
+
+  getters: {
+    activeCriteria(state): RatingCriterion[] {
+      return [...state.criteria].sort((a, b) => a.sortOrder - b.sortOrder);
+    },
+    getCriterionById(state) {
+      return (id: string): RatingCriterion | undefined => state.criteria.find((c) => c.id === id);
+    },
+    activeCriteriaForBook(state) {
+      return (bookId: string): RatingCriterion[] => {
+        const all = [...state.criteria].sort((a, b) => a.sortOrder - b.sortOrder);
+        const profile = state.bookProfiles[bookId];
+        if (!profile || profile.criterionIds.length === 0) return all;
+        const byId = new Map(all.map((c) => [c.id, c]));
+        const selected = profile.criterionIds
+          .map((id) => byId.get(id))
+          .filter((c): c is RatingCriterion => Boolean(c));
+        return selected.length > 0 ? selected : all;
+      };
+    },
+    getRatingsForBook(state) {
+      return (bookId: string): BookCriterionRating[] => state.bookRatings[bookId] ?? [];
+    },
+    weightedAverage(state) {
+      return (bookId: string): number | null => {
+        const ratings = state.bookRatings[bookId] ?? [];
+        if (ratings.length === 0) return null;
+        let totalWeight = 0;
+        let weightedSum = 0;
+
+        const activeIds = state.bookProfiles[bookId]?.criterionIds;
+
+        for (const rating of ratings) {
+          if (activeIds && activeIds.length > 0 && !activeIds.includes(rating.criterionId)) {
+            continue;
+          }
+          const criterion = state.criteria.find((c) => c.id === rating.criterionId);
+          if (!criterion) continue;
+          const weight = Math.max(0, criterion.weight);
+          const normalized =
+            criterion.max > criterion.min
+              ? (rating.value - criterion.min) / (criterion.max - criterion.min)
+              : 0;
+          weightedSum += normalized * 10 * weight;
+          totalWeight += weight;
+        }
+
+        if (totalWeight === 0) return null;
+        return Math.round((weightedSum / totalWeight) * 10) / 10;
+      };
+    },
+  },
+
+  actions: {
+    async load() {
+      this.isLoading = true;
+      this.error = null;
+      try {
+        await ratingCriteriaRepository.seedDefaults(DEFAULT_RATING_CRITERIA);
+        this.criteria = await ratingCriteriaRepository.list();
+        this.presets = await ratingPresetsRepository.list();
+        this.isInitialized = true;
+      } catch (error) {
+        this.error =
+          error instanceof Error ? error.message : 'Не удалось загрузить критерии оценок.';
+        console.error('[rating] load failed', error);
+      } finally {
+        this.isLoading = false;
+      }
+    },
+
+    async addCriterion(input: RatingCriterionInput) {
+      const row = await ratingCriteriaRepository.create(input);
+      this.criteria = [...this.criteria, row];
+      return row;
+    },
+
+    async updateCriterion(id: string, patch: Partial<RatingCriterionInput>) {
+      const updated = await ratingCriteriaRepository.update(id, patch);
+      if (updated) {
+        this.criteria = this.criteria.map((c) => (c.id === id ? updated : c));
+      }
+      return updated;
+    },
+
+    async removeCriterion(id: string) {
+      await ratingCriteriaRepository.softDelete(id);
+      await criterionRatingsRepository.clearForCriterion(id);
+      this.criteria = this.criteria.filter((c) => c.id !== id);
+      for (const bookId of Object.keys(this.bookRatings)) {
+        this.bookRatings[bookId] = this.bookRatings[bookId].filter((r) => r.criterionId !== id);
+      }
+    },
+
+    async addPreset(input: RatingPresetInput) {
+      const row = await ratingPresetsRepository.create(input);
+      this.presets = [...this.presets, row].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+      return row;
+    },
+
+    async updatePreset(id: string, patch: Partial<RatingPresetInput>) {
+      const updated = await ratingPresetsRepository.update(id, patch);
+      if (updated) {
+        this.presets = this.presets.map((p) => (p.id === id ? updated : p));
+      }
+      return updated;
+    },
+
+    async removePreset(id: string) {
+      await ratingPresetsRepository.softDelete(id);
+      this.presets = this.presets.filter((p) => p.id !== id);
+    },
+
+    async loadBookRatings(bookId: string) {
+      const [rows, profile] = await Promise.all([
+        criterionRatingsRepository.listForBook(bookId),
+        bookRatingProfileRepository.get(bookId),
+      ]);
+      this.bookRatings[bookId] = rows;
+      this.bookProfiles[bookId] = profile;
+    },
+
+    async applyPreset(bookId: string, presetId: string | null) {
+      if (!presetId) {
+        await bookRatingProfileRepository.set(bookId, { presetId: null, criterionIds: [] });
+        this.bookProfiles[bookId] = null;
+        return;
+      }
+      const preset = this.presets.find((p) => p.id === presetId);
+      if (!preset) return;
+      const validIds = preset.criterionIds.filter((id) => this.criteria.some((c) => c.id === id));
+      const profile: BookRatingProfile = { presetId, criterionIds: validIds };
+      await bookRatingProfileRepository.set(bookId, profile);
+      this.bookProfiles[bookId] = profile;
+    },
+
+    async setBookRating(bookId: string, criterionId: string, value: number) {
+      const row = await criterionRatingsRepository.setValue(bookId, criterionId, value);
+      const existing = this.bookRatings[bookId] ?? [];
+      const without = existing.filter((r) => r.criterionId !== criterionId);
+      this.bookRatings[bookId] = [...without, row];
+    },
+  },
+});
