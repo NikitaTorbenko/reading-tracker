@@ -114,7 +114,30 @@ export const useBookshelfStore = defineStore('bookshelf', {
       }
     },
 
+    async flushAutosave() {
+      if (autosaveTimer) {
+        clearTimeout(autosaveTimer);
+        autosaveTimer = undefined;
+      }
+      if (!this.snapshot || this.autosaveStatus !== 'saving') return;
+      const pending = cloneSnapshot(this.snapshot);
+      try {
+        await bookshelfRepository.saveSnapshot(pending);
+        this.autosaveStatus = 'saved';
+        this.rooms = this.rooms.map((r) =>
+          r.id === pending.room.id ? { ...r, ...pending.room } : r,
+        );
+      } catch (error) {
+        this.autosaveStatus = 'error';
+        this.error =
+          error instanceof Error ? error.message : 'Не удалось сохранить композицию.';
+        console.error('[bookshelf] autosave failed', error);
+        throw error;
+      }
+    },
+
     async selectRoom(roomId: string | null) {
+      if (roomId !== this.activeRoomId) await this.flushAutosave().catch(() => undefined);
       this.activeRoomId = roomId;
       this.selection = [];
       this.past = [];
@@ -149,6 +172,14 @@ export const useBookshelfStore = defineStore('bookshelf', {
     },
 
     async deleteRoom(id: string) {
+      if (this.activeRoomId === id) {
+        if (autosaveTimer) {
+          clearTimeout(autosaveTimer);
+          autosaveTimer = undefined;
+        }
+        this.autosaveStatus = 'idle';
+        this.snapshot = null;
+      }
       await bookshelfRepository.softDeleteRoom(id);
       this.rooms = this.rooms.filter((r) => r.id !== id);
       if (this.activeRoomId === id) {
@@ -169,11 +200,13 @@ export const useBookshelfStore = defineStore('bookshelf', {
       if (autosaveTimer) clearTimeout(autosaveTimer);
       autosaveTimer = setTimeout(async () => {
         if (!this.snapshot || this.snapshot.room.id !== currentRoomId) return;
+        const pending = cloneSnapshot(this.snapshot);
         try {
-          await bookshelfRepository.saveSnapshot(this.snapshot);
+          await bookshelfRepository.saveSnapshot(pending);
+          if (!this.snapshot || this.snapshot.room.id !== currentRoomId) return;
           this.autosaveStatus = 'saved';
           this.rooms = this.rooms.map((r) =>
-            r.id === currentRoomId ? { ...r, ...this.snapshot!.room } : r,
+            r.id === currentRoomId ? { ...r, ...pending.room } : r,
           );
         } catch (error) {
           this.autosaveStatus = 'error';
@@ -476,6 +509,10 @@ export const useBookshelfStore = defineStore('bookshelf', {
       const roomId = this.activeRoomId;
       const room = this.snapshot?.room;
       if (!room) return;
+      const shelves = template.snapshot.shelves.map((s) => ({ ...s, id: createId(), roomId }));
+      const shelfIdMap = new Map(
+        template.snapshot.shelves.map((old, index) => [old.id, shelves[index].id]),
+      );
       this.snapshot = {
         room: {
           ...room,
@@ -488,23 +525,15 @@ export const useBookshelfStore = defineStore('bookshelf', {
           shadows: template.snapshot.room.shadows,
           gridSize: template.snapshot.room.gridSize,
         },
-        shelves: template.snapshot.shelves.map((s) => ({ ...s, id: createId(), roomId })),
+        shelves,
         items: template.snapshot.items.map((i) => ({
           ...i,
           id: createId(),
           roomId,
-          shelfId: null,
+          shelfId: (i.shelfId ? shelfIdMap.get(i.shelfId) : undefined) ?? null,
         })),
         placements: [],
       };
-      // Re-link shelf references inside items to newly created shelf IDs.
-      const shelfIdMap = new Map(
-        template.snapshot.shelves.map((old, index) => [old.id, this.snapshot!.shelves[index].id]),
-      );
-      for (const item of this.snapshot.items) {
-        const original = template.snapshot.items.find((o) => o.label === item.label);
-        if (original?.shelfId) item.shelfId = shelfIdMap.get(original.shelfId) ?? null;
-      }
       this.selection = [];
       this.commit();
     },

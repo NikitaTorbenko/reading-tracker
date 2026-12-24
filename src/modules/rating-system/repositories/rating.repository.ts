@@ -139,7 +139,8 @@ export const bookRatingProfileRepository = {
 
 export const criterionRatingsRepository = {
   async listForBook(bookId: string): Promise<BookCriterionRating[]> {
-    return db.criterionRatings.where('bookId').equals(bookId).toArray();
+    const rows = await db.criterionRatings.where('bookId').equals(bookId).toArray();
+    return rows.filter((row) => !row.deletedAt);
   },
 
   async setValue(bookId: string, criterionId: string, value: number): Promise<BookCriterionRating> {
@@ -150,7 +151,13 @@ export const criterionRatingsRepository = {
     const ts = nowIso();
 
     if (existing) {
-      const updated: BookCriterionRating = { ...existing, value, updatedAt: ts };
+      // Reuse stable ID when reviving a soft-deleted rating (unique [bookId+criterionId] index).
+      const updated: BookCriterionRating = {
+        ...existing,
+        value,
+        updatedAt: ts,
+        deletedAt: null,
+      };
       await db.criterionRatings.put(updated);
       return updated;
     }
@@ -162,6 +169,7 @@ export const criterionRatingsRepository = {
       value,
       createdAt: ts,
       updatedAt: ts,
+      deletedAt: null,
     };
     await db.criterionRatings.add(row);
     return row;
@@ -170,6 +178,9 @@ export const criterionRatingsRepository = {
   async clearForCriterion(criterionId: string): Promise<void> {
     const rows = await db.criterionRatings.where('criterionId').equals(criterionId).toArray();
     if (rows.length === 0) return;
-    await db.criterionRatings.bulkDelete(rows.map((row) => row.id));
+    const ts = nowIso();
+    await db.criterionRatings.bulkPut(
+      rows.filter((row) => !row.deletedAt).map((row) => ({ ...row, deletedAt: ts, updatedAt: ts })),
+    );
   },
 };

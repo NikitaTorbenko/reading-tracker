@@ -9,6 +9,7 @@ import {
   NotebookPen,
   Settings,
   Sofa,
+  Sparkles,
 } from 'lucide-vue-next';
 import { computed } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
@@ -25,6 +26,7 @@ const navItems = [
   { to: '/journal', label: 'Дневник', icon: NotebookPen, name: 'journal' },
   { to: '/statistics', label: 'Статистика', icon: ChartColumn, name: 'statistics' },
   { to: '/tier-lists', label: 'Тир-листы', icon: Layers, name: 'tier-lists' },
+  { to: '/discovery', label: 'Нейропоиск', icon: Sparkles, name: 'discovery' },
   { to: '/settings', label: 'Настройки', icon: Settings, name: 'settings' },
 ] as const;
 
@@ -32,6 +34,11 @@ const currentTitle = computed(() => {
   const title = route.meta.title;
   return typeof title === 'string' ? title : 'Reading Tracker';
 });
+
+function isActive(name: string): boolean {
+  if (route.name === name) return true;
+  return name === 'library' && route.name === 'book-details';
+}
 </script>
 
 <template>
@@ -55,7 +62,7 @@ const currentTitle = computed(() => {
           :key="item.name"
           :to="item.to"
           class="nav-link"
-          :class="{ active: route.name === item.name }"
+          :class="{ active: isActive(item.name) }"
         >
           <component :is="item.icon" :size="20" class="nav-icon" aria-hidden="true" />
           <span class="nav-label">{{ item.label }}</span>

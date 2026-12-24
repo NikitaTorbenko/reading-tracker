@@ -198,9 +198,43 @@ export class ReadingTrackerDB extends Dexie {
       .upgrade(async (tx) => {
         await tx.table('meta').put({ key: 'schemaVersion', value: '6' });
       });
+
+    // Version 7: additive index for soft-deleted criterion ratings.
+    // Existing ratings have no deletedAt (treated as active); no rows are removed or rewritten.
+    this.version(7)
+      .stores({
+        books:
+          'id, title, author, status, favorite, series, createdAt, updatedAt, deletedAt, *genres, *tags',
+        meta: 'key',
+        ratingCriteria: 'id, name, sortOrder, updatedAt, deletedAt',
+        ratingPresets: 'id, name, genre, updatedAt, deletedAt',
+        criterionRatings: 'id, bookId, criterionId, &[bookId+criterionId], updatedAt, deletedAt',
+        journalEntries: 'id, &bookId, startDate, endDate, updatedAt, deletedAt',
+        journalQuotes: 'id, bookId, entryId, isSpoiler, createdAt, updatedAt, deletedAt',
+        characters: 'id, bookId, name, isFavorite, updatedAt, deletedAt',
+        characterRelationships: 'id, bookId, fromCharacterId, toCharacterId, updatedAt, deletedAt',
+        rooms: 'id, name, sortOrder, updatedAt, deletedAt',
+        shelves: 'id, roomId, name, x, y, width, height, sortOrder, updatedAt, deletedAt',
+        shelfItems: 'id, roomId, shelfId, kind, x, y, zIndex, updatedAt, deletedAt',
+        placements:
+          'id, roomId, shelfId, bookId, position, x, y, zIndex, updatedAt, deletedAt',
+        roomTemplates: 'id, name, createdAt, updatedAt, deletedAt',
+        readingDays: 'id, date, bookId, &[date+bookId], updatedAt, deletedAt',
+        tierLists: 'id, name, sortOrder, updatedAt, deletedAt',
+        tierRanks: 'id, tierListId, sortOrder, updatedAt, deletedAt',
+        tierEntries:
+          'id, tierListId, rankId, bookId, &[tierListId+bookId], sortOrder, updatedAt, deletedAt',
+        appearancePresets: 'id, name, updatedAt, deletedAt',
+        recommendationFeedback: 'id, bookId, action, createdAt, updatedAt, deletedAt',
+        preferenceSnapshots: 'id, createdAt, updatedAt, deletedAt',
+        aiCache: 'id, createdAt, expiresAt',
+      })
+      .upgrade(async (tx) => {
+        await tx.table('meta').put({ key: 'schemaVersion', value: '7' });
+      });
   }
 }
 
 export const db = new ReadingTrackerDB();
 
-export const DB_SCHEMA_VERSION = 6;
+export const DB_SCHEMA_VERSION = 7;

@@ -60,7 +60,10 @@ export const booksRepository = {
   },
 
   async clearAll(): Promise<void> {
-    // Intended only for local development/testing scenarios; never call from normal UI flows.
-    await db.books.clear();
+    // Never physically erase user data; soft-delete active books instead.
+    const ts = nowIso();
+    const rows = (await db.books.toArray()).filter((row) => !row.deletedAt);
+    if (rows.length === 0) return;
+    await db.books.bulkPut(rows.map((row) => ({ ...row, deletedAt: ts, updatedAt: ts })));
   },
 };

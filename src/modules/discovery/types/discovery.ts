@@ -66,7 +66,13 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   mutedSignals: [],
 };
 
-export const PREFERENCE_QUESTIONS = [
+export interface PreferenceQuestion {
+  id: string;
+  question: string;
+  options: readonly string[];
+}
+
+export const PREFERENCE_QUESTIONS: PreferenceQuestion[] = [
   {
     id: 'favorite_genres',
     question: 'Какие жанры вам сейчас особенно близки?',
@@ -97,4 +103,4 @@ export const PREFERENCE_QUESTIONS = [
     question: 'Какие финалы вам нравятся?',
     options: ['Счастливый', 'Открытый', 'Трагичный, но честный', 'Без разницы'],
   },
-] as const;
+];

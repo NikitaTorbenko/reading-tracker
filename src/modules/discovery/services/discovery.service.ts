@@ -47,9 +47,11 @@ async function loadDiscoveryData() {
     discoveryRepository.listPreferenceSnapshots(),
     discoveryRepository.getSettings(),
   ]);
+  const activeBooks = books.filter((b) => !b.deletedAt);
+  const activeIds = new Set(activeBooks.map((b) => b.id));
   return {
-    books: books.filter((b) => !b.deletedAt),
-    ratings,
+    books: activeBooks,
+    ratings: ratings.filter((r) => !r.deletedAt && activeIds.has(r.bookId)),
     criteria: criteria.filter((c) => !c.deletedAt),
     feedback,
     snapshots,
@@ -83,6 +85,14 @@ export const discoveryService = {
     return next;
   },
 
+  async getPendingQuery() {
+    return discoveryRepository.getPendingQuery();
+  },
+
+  async savePendingQuery(query: string, anchorBookIds: string[]): Promise<void> {
+    await discoveryRepository.savePendingQuery(query, anchorBookIds);
+  },
+
   async getCachedRecommendations(): Promise<RecommendationResult | null> {
     return discoveryRepository.getCache<RecommendationResult>(LATEST_RECOMMENDATIONS_KEY);
   },
@@ -93,7 +103,14 @@ export const discoveryService = {
     provider: AiProvider = serverAiProvider,
   ): Promise<DiscoveryOutcome<SemanticSearchResult>> {
     const data = await loadDiscoveryData();
-    const cacheKey = `semantic:${stableHash(JSON.stringify({ query, anchorBookIds, consent: data.settings.allowJournalNotes }))}`;
+    const cacheKey = `semantic:${stableHash(JSON.stringify({
+      query,
+      anchorBookIds,
+      consent: data.settings.allowJournalNotes,
+      library: data.books.map((b) => `${b.id}:${b.updatedAt}:${b.status}`),
+      feedback: data.feedback.map((f) => `${f.bookId}:${f.action}`),
+      mutedSignals: data.settings.mutedSignals,
+    }))}`;
     const cached = await discoveryRepository.getCache<SemanticSearchResult>(cacheKey);
     if (cached) return { result: cached, fromCache: true };
 
@@ -104,10 +121,13 @@ export const discoveryService = {
       books: data.books,
       feedback: data.feedback,
       allowNotes: data.settings.allowJournalNotes,
+      mutedSignals: data.settings.mutedSignals,
     });
-    const notice = isAiEndpointConfigured()
-      ? undefined
-      : 'Серверный AI-слой не подключён: показан локальный поиск по вашей библиотеке.';
+    const notice = !isAiEndpointConfigured()
+      ? 'Серверный AI-слой не подключён: показан локальный поиск по вашей библиотеке.'
+      : !data.settings.enabled
+        ? 'Персональные рекомендации отключены: нейропоиск выполнен локально по вашей библиотеке.'
+        : undefined;
 
     if (!isAiEndpointConfigured() || !data.settings.enabled) {
       return { result: local, notice };
@@ -161,6 +181,20 @@ export const discoveryService = {
       return { result: cached, fromCache: true };
     }
 
+    if (!data.settings.enabled) {
+      const disabled: RecommendationResult = {
+        items: [],
+        source: 'local_heuristic',
+        obtainedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      };
+      await discoveryRepository.setCache(LATEST_RECOMMENDATIONS_KEY, disabled);
+      return {
+        result: disabled,
+        notice: 'Персональные рекомендации отключены в настройках. Обычный поиск по библиотеке работает как обычно.',
+      };
+    }
+
     const local = buildLocalRecommendations({
       books: data.books,
       ratings: data.ratings,
@@ -171,25 +205,29 @@ export const discoveryService = {
     });
     await discoveryRepository.setCache(LATEST_RECOMMENDATIONS_KEY, local);
 
-    if (!isAiEndpointConfigured() || !data.settings.enabled) {
+    if (!isAiEndpointConfigured()) {
       return {
         result: local,
-        notice: isAiEndpointConfigured()
-          ? 'Персональные рекомендации отключены в настройках: показана локальная эвристика.'
-          : 'Серверный AI-слой не подключён: показаны прозрачные локальные рекомендации по вашей библиотеке.',
+        notice: 'Серверный AI-слой не подключён: показаны прозрачные локальные рекомендации по вашей библиотеке.',
       };
     }
 
     const bookById = new Map(data.books.map((b) => [b.id, b]));
-    const scores = new Map<string, number>();
+    const scoreSums = new Map<string, number>();
+    const scoreCounts = new Map<string, number>();
     const criteriaById = new Map(data.criteria.map((c) => [c.id, c]));
     for (const rating of data.ratings) {
       const criterion = criteriaById.get(rating.criterionId);
       if (!criterion || criterion.max <= criterion.min) continue;
       const norm = (rating.value - criterion.min) / (criterion.max - criterion.min);
-      scores.set(rating.bookId, (scores.get(rating.bookId) ?? 0) + norm);
+      scoreSums.set(rating.bookId, (scoreSums.get(rating.bookId) ?? 0) + norm);
+      scoreCounts.set(rating.bookId, (scoreCounts.get(rating.bookId) ?? 0) + 1);
     }
-    const positiveBooks = data.books.filter((b) => b.favorite || (scores.get(b.id) ?? 0) >= 3.5);
+    const positiveBooks = data.books.filter((b) => {
+      if (b.favorite) return true;
+      const count = scoreCounts.get(b.id) ?? 0;
+      return count >= 2 && (scoreSums.get(b.id) ?? 0) / count >= 0.7;
+    });
     const criterionScores = data.criteria.map((c) => ({
       criterion: c.name,
       score:
@@ -253,7 +291,7 @@ export const discoveryService = {
 
   async shouldShowSurvey(): Promise<boolean> {
     const settings = await discoveryRepository.getSettings();
-    if (settings.surveyIntervalDays <= 0) return false;
+    if (!settings.enabled || settings.surveyIntervalDays <= 0) return false;
     if (!settings.lastSurveyAt) return true;
     const days = (Date.now() - new Date(settings.lastSurveyAt).getTime()) / (24 * 60 * 60 * 1000);
     return days >= settings.surveyIntervalDays;

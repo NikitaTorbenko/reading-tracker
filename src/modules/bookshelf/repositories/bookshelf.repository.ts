@@ -90,6 +90,8 @@ export const bookshelfRepository = {
       'rw',
       [db.rooms, db.shelves, db.shelfItems, db.placements],
       async () => {
+        const currentRoom = await db.rooms.get(snapshot.room.id);
+        if (!currentRoom || currentRoom.deletedAt) return;
         await db.rooms.put({ ...snapshot.room, updatedAt: ts, deletedAt: null });
 
         const [existingShelves, existingItems, existingPlacements] = await Promise.all([

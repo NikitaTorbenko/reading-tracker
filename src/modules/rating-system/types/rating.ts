@@ -41,7 +41,7 @@ export type RatingPresetInput = Omit<
   'id' | 'createdAt' | 'updatedAt' | 'deletedAt'
 >;
 
-export interface BookCriterionRating extends Timestamped {
+export interface BookCriterionRating extends Timestamped, SoftDeletable {
   id: EntityId;
   bookId: EntityId;
   criterionId: EntityId;

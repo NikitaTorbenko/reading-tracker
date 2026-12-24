@@ -19,6 +19,18 @@ export const calendarRepository = {
 
   async addReadingDay(date: string, bookId: string, note?: string): Promise<ReadingDay> {
     const ts = nowIso();
+    const previous = await db.readingDays.where('[date+bookId]').equals([date, bookId]).first();
+    if (previous) {
+      // Reuse the stable ID for a soft-deleted day so the unique [date+bookId] index never conflicts.
+      const restored: ReadingDay = {
+        ...previous,
+        note: note ?? previous.note,
+        updatedAt: ts,
+        deletedAt: null,
+      };
+      await db.readingDays.put(restored);
+      return restored;
+    }
     const row: ReadingDay = {
       id: createId(),
       date,

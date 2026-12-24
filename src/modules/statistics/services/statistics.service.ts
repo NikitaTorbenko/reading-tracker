@@ -79,9 +79,12 @@ export async function computeReadingStatistics(): Promise<ReadingStatistics> {
     db.criterionRatings.toArray(),
   ]);
 
-  const activeEntries = entries.filter((e) => !e.deletedAt);
-  const activeQuotes = quotes.filter((q) => !q.deletedAt);
-  const activeCharacters = characters.filter((c) => !c.deletedAt);
+  const activeBookIds = new Set(books.map((b) => b.id));
+  const activeCriteria = criteria.filter((c) => !c.deletedAt);
+  const activeRatings = ratings.filter((r) => !r.deletedAt && activeBookIds.has(r.bookId));
+  const activeEntries = entries.filter((e) => !e.deletedAt && activeBookIds.has(e.bookId));
+  const activeQuotes = quotes.filter((q) => !q.deletedAt && activeBookIds.has(q.bookId));
+  const activeCharacters = characters.filter((c) => !c.deletedAt && activeBookIds.has(c.bookId));
 
   const byStatus: Record<BookStatus, number> = {
     want_to_read: 0,
@@ -110,10 +113,10 @@ export async function computeReadingStatistics(): Promise<ReadingStatistics> {
       ? Math.round((journalRatings.reduce((a, b) => a + b, 0) / journalRatings.length) * 10) / 10
       : null;
 
-  const criteriaById = new Map(criteria.map((c) => [c.id, c]));
+  const criteriaById = new Map(activeCriteria.map((c) => [c.id, c]));
   let weightedSum = 0;
   let totalWeight = 0;
-  for (const rating of ratings) {
+  for (const rating of activeRatings) {
     const criterion = criteriaById.get(rating.criterionId);
     if (!criterion || criterion.max <= criterion.min) continue;
     const normalized = (rating.value - criterion.min) / (criterion.max - criterion.min);
@@ -124,13 +127,21 @@ export async function computeReadingStatistics(): Promise<ReadingStatistics> {
   const averageCriterionScore =
     totalWeight > 0 ? Math.round((weightedSum / totalWeight) * 10) / 10 : null;
 
+  const entryByBook = new Map(activeEntries.map((e) => [e.bookId, e]));
+  const finishedByMonth = new Map<string, number>();
+  for (const book of finishedBooks) {
+    const finishedDate = entryByBook.get(book.id)?.endDate || book.updatedAt;
+    const month = monthOf(finishedDate);
+    finishedByMonth.set(month, (finishedByMonth.get(month) ?? 0) + 1);
+  }
+
   const months = lastTwelveMonths();
   const monthly: MonthlyCount[] = months.map((month) => {
     const [year, m] = month.split('-').map(Number);
     return {
       month,
       label: new Date(year, m - 1, 1).toLocaleDateString('ru-RU', { month: 'short' }),
-      finished: activeEntries.filter((e) => e.endDate && monthOf(e.endDate) === month).length,
+      finished: finishedByMonth.get(month) ?? 0,
       started: activeEntries.filter((e) => e.startDate && monthOf(e.startDate) === month).length,
     };
   });
@@ -209,8 +220,8 @@ export async function computeReadingStatistics(): Promise<ReadingStatistics> {
       id: 'critic',
       title: 'Внимательный читатель',
       description: 'Оцените книги по критериям 10 раз',
-      unlocked: ratings.length >= 10,
-      progress: `${Math.min(ratings.length, 10)} / 10`,
+      unlocked: activeRatings.length >= 10,
+      progress: `${Math.min(activeRatings.length, 10)} / 10`,
     },
   ];
 

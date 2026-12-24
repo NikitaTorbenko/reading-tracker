@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useBookshelfStore } from '../stores/bookshelf.store';
 import { useLibraryStore } from '../../library/stores/library.store';
 import RoomCanvas from '../components/RoomCanvas.vue';
@@ -33,6 +33,10 @@ const selectedTemplateId = ref('');
 onMounted(() => {
   if (!library.isInitialized) void library.load();
   void bookshelf.loadRooms();
+});
+
+onBeforeUnmount(() => {
+  void bookshelf.flushAutosave().catch(() => undefined);
 });
 
 const filteredBooks = computed(() => {
@@ -185,6 +189,15 @@ async function applySelectedTemplate() {
 
       <div class="editor-toolbar-group">
         <span class="autosave-indicator" :class="bookshelf.autosaveStatus">{{ autosaveLabel }}</span>
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm"
+          :disabled="bookshelf.autosaveStatus !== 'saving'"
+          aria-label="Сохранить сейчас"
+          @click="bookshelf.flushAutosave().catch(() => undefined)"
+        >
+          <Save :size="16" /> <span>Сохранить</span>
+        </button>
         <button type="button" class="btn btn-secondary btn-sm" @click="bookshelf.togglePreview()">
           <Eye :size="17" />
           <span>{{ bookshelf.previewMode ? 'Редактор' : 'Предпросмотр' }}</span>

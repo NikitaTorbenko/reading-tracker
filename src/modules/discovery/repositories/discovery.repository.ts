@@ -9,6 +9,7 @@ import {
 } from '../types/discovery';
 
 const SETTINGS_KEY = 'ai:settings';
+const PENDING_QUERY_KEY = 'ai:pendingQuery';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function nowIso(): string {
@@ -28,6 +29,26 @@ export const discoveryRepository = {
 
   async saveSettings(settings: AiSettings): Promise<void> {
     await db.meta.put({ key: SETTINGS_KEY, value: JSON.stringify(settings) });
+  },
+
+  async getPendingQuery(): Promise<{ query: string; anchorBookIds: string[] } | null> {
+    const row = await db.meta.get(PENDING_QUERY_KEY);
+    if (!row) return null;
+    try {
+      const parsed = JSON.parse(row.value) as { query?: unknown; anchorBookIds?: unknown };
+      return {
+        query: typeof parsed.query === 'string' ? parsed.query : '',
+        anchorBookIds: Array.isArray(parsed.anchorBookIds)
+          ? parsed.anchorBookIds.filter((id): id is string => typeof id === 'string')
+          : [],
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  async savePendingQuery(query: string, anchorBookIds: string[]): Promise<void> {
+    await db.meta.put({ key: PENDING_QUERY_KEY, value: JSON.stringify({ query, anchorBookIds }) });
   },
 
   async getCache<T>(key: string): Promise<T | null> {

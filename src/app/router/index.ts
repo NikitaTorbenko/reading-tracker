@@ -56,6 +56,12 @@ const router = createRouter({
           meta: { title: 'Тир-листы' },
         },
         {
+          path: 'discovery',
+          name: 'discovery',
+          component: () => import('../../modules/discovery/pages/DiscoveryPage.vue'),
+          meta: { title: 'Нейропоиск' },
+        },
+        {
           path: 'settings',
           name: 'settings',
           component: () => import('../../modules/customization/pages/SettingsPage.vue'),

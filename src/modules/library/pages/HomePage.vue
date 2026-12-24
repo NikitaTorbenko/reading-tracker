@@ -1,13 +1,33 @@
 ﻿<script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
-import { ArrowRight, BookMarked, BookOpen, Heart, LibraryBig } from 'lucide-vue-next';
+import { ArrowRight, BookMarked, BookOpen, Heart, LibraryBig, Sparkles } from 'lucide-vue-next';
 import { useLibraryStore } from '../stores/library.store';
 import { BOOK_STATUS_LABELS } from '../types/book';
 import { useObjectUrl } from '../../../shared/composables/useObjectUrl';
+import { discoveryService } from '../../discovery/services/discovery.service';
 
 const library = useLibraryStore();
 const { getUrl } = useObjectUrl();
+const showSurveyPrompt = ref(false);
+
+onMounted(async () => {
+  try {
+    showSurveyPrompt.value = await discoveryService.shouldShowSurvey();
+  } catch {
+    showSurveyPrompt.value = false;
+  }
+});
+
+async function snoozeSurvey() {
+  await discoveryService.updateSettings({ lastSurveyAt: new Date().toISOString() });
+  showSurveyPrompt.value = false;
+}
+
+async function disableSurvey() {
+  await discoveryService.updateSettings({ surveyIntervalDays: 0 });
+  showSurveyPrompt.value = false;
+}
 
 const stats = computed(() => [
   { label: 'Всего книг', value: library.counts.all, icon: LibraryBig },
@@ -92,5 +112,18 @@ const stats = computed(() => [
         </li>
       </ul>
     </section>
+
+    <aside v-if="showSurveyPrompt" class="card survey-prompt" aria-label="Опрос предпочтений">
+      <Sparkles :size="20" aria-hidden="true" />
+      <div>
+        <p class="details-block-title">Необязательный опрос вкусов</p>
+        <p class="page-lead">Пара коротких вопросов поможет точнее подбирать книги. Можно пропустить или отключить.</p>
+      </div>
+      <div class="survey-prompt-actions">
+        <RouterLink class="btn btn-primary btn-sm" to="/discovery">Ответить</RouterLink>
+        <button type="button" class="btn btn-ghost btn-sm" @click="snoozeSurvey">Позже</button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="disableSurvey">Не предлагать</button>
+      </div>
+    </aside>
   </div>
 </template>

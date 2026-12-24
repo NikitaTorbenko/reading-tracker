@@ -60,7 +60,7 @@ export interface AiProvider {
   recommendations(context: RecommendationContext): Promise<RecommendationResult | null>;
 }
 
-const ENDPOINT = (import.meta.env.VITE_AI_API_URL as string | undefined)?.replace(/\/+$/, '');
+const ENDPOINT = (import.meta.env?.VITE_AI_API_URL as string | undefined)?.replace(/\/+$/, '');
 
 async function postJson<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T> {
   if (!ENDPOINT) throw new Error('AI_API_NOT_CONFIGURED');

@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import type { Table } from 'dexie';
 import { db, DB_SCHEMA_VERSION } from '../../database/db';
 
 export const BACKUP_FORMAT_VERSION = 1;
@@ -124,21 +125,43 @@ function validateManifest(raw: unknown): BackupManifest {
   return m as BackupManifest;
 }
 
-function validateDatabase(raw: unknown, knownTables: Set<string>): DatabaseDump {
+/** Returns the Dexie primary key value for a row (e.g. `id` normally, `key` for `meta`). */
+function primaryKeyValue(table: Table, row: Record<string, unknown>): unknown {
+  const keyPath = table.schema.primKey.keyPath;
+  if (Array.isArray(keyPath)) return keyPath.map((part) => row[part]);
+  if (typeof keyPath === 'string') return row[keyPath];
+  return row.id;
+}
+
+function primaryKeyString(tableName: string, row: Record<string, unknown>): string | null {
+  const table = db.table(tableName);
+  const value = primaryKeyValue(table, row);
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value) && value.every((part) => typeof part === 'string')) {
+    return JSON.stringify(value);
+  }
+  return null;
+}
+
+/** Pure validation of the exported tables against the current Dexie primary keys. */
+export function validateDatabase(raw: unknown): DatabaseDump {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('database.json имеет неверный формат.');
   }
   const result: DatabaseDump = {};
   for (const [tableName, rows] of Object.entries(raw as Record<string, unknown>)) {
-    if (!knownTables.has(tableName)) {
+    if (!db.tables.some((t) => t.name === tableName)) {
       throw new Error(`Архив содержит неизвестную таблицу «${tableName}».`);
     }
     if (!Array.isArray(rows)) {
       throw new Error(`Таблица «${tableName}» в архиве не является списком.`);
     }
     for (const row of rows) {
-      if (!row || typeof row !== 'object' || typeof (row as Record<string, unknown>).id !== 'string') {
-        throw new Error(`В таблице «${tableName}» найдена запись без строкового id.`);
+      if (!row || typeof row !== 'object') {
+        throw new Error(`В таблице «${tableName}» найдена запись неверного формата.`);
+      }
+      if (primaryKeyString(tableName, row as Record<string, unknown>) === null) {
+        throw new Error(`В таблице «${tableName}» найдена запись без корректного первичного ключа.`);
       }
     }
     result[tableName] = rows as Record<string, unknown>[];
@@ -173,13 +196,25 @@ async function prepareImport(file: File): Promise<PreparedImport> {
     }
   }
 
-  const knownTables = new Set(db.tables.map((t) => t.name));
-  const dump = validateDatabase(readJson<unknown>(entries['database.json'], 'database.json'), knownTables);
+  const dump = validateDatabase(readJson<unknown>(entries['database.json'], 'database.json'));
 
   const media = new Map<string, Blob>();
   for (const [path, mime] of Object.entries(manifest.mediaTypes ?? {})) {
     const bytes = entries[path];
-    if (bytes) media.set(path, new Blob([asArrayBuffer(bytes)], { type: mime }));
+    if (!bytes) throw new Error(`В архиве отсутствует медиафайл «${path}».`);
+    media.set(path, new Blob([asArrayBuffer(bytes)], { type: mime }));
+  }
+
+  for (const rows of Object.values(dump)) {
+    for (const row of rows) {
+      for (const [field, value] of Object.entries(row)) {
+        if (!value || typeof value !== 'object' || !('__mediaRef' in value)) continue;
+        const ref = (value as { __mediaRef: unknown }).__mediaRef;
+        if (typeof ref !== 'string' || !media.has(ref)) {
+          throw new Error(`В архиве отсутствует медиафайл для поля «${field}» (${String(ref)}).`);
+        }
+      }
+    }
   }
 
   return { manifest, dump, media };
@@ -193,8 +228,12 @@ export async function inspectBackupZip(file: File): Promise<BackupPreview> {
     const rows = dump[table.name] ?? [];
     if (rows.length === 0) continue;
     const existing = await db.table(table.name).toArray();
-    const ids = new Set(existing.map((row) => String((row as { id: unknown }).id)));
-    conflicts += rows.filter((row) => ids.has(String(row.id))).length;
+    const keys = new Set(
+      existing.map((row) => JSON.stringify(primaryKeyValue(table, row as Record<string, unknown>))),
+    );
+    conflicts += rows.filter((row) =>
+      keys.has(JSON.stringify(primaryKeyValue(table, row))),
+    ).length;
   }
   return {
     manifest,
@@ -226,22 +265,25 @@ export async function importBackupZip(
       const rows = dump[table.name] ?? [];
       if (rows.length === 0) continue;
       const existing = await tx.table(table.name).toArray();
-      const existingIds = new Set(existing.map((row) => (row as { id: string }).id));
+      const existingKeys = new Set(
+        existing.map((row) => JSON.stringify(primaryKeyValue(table, row as Record<string, unknown>))),
+      );
 
       for (const row of rows) {
-        const id = row.id as string;
-        if (existingIds.has(id) && strategy === 'skip_conflicts') {
+        const key = JSON.stringify(primaryKeyValue(table, row));
+        if (existingKeys.has(key) && strategy === 'skip_conflicts') {
           skipped += 1;
           continue;
         }
         const restored: Record<string, unknown> = { ...row };
-        for (const [key, value] of Object.entries(restored)) {
+        for (const [field, value] of Object.entries(restored)) {
           if (value && typeof value === 'object' && '__mediaRef' in value) {
             const ref = (value as { __mediaRef: string }).__mediaRef;
-            restored[key] = media.get(ref) ?? null;
+            restored[field] = media.get(ref);
           }
         }
         await tx.table(table.name).put(restored);
+        existingKeys.add(key);
         imported += 1;
       }
     }

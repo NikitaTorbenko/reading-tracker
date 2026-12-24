@@ -87,11 +87,15 @@ function coverSrc(book: Book | undefined): string | null {
 }
 
 function step(direction: number) {
-  const date = anchor.value;
-  if (view.value === 'month') {
-    date.setMonth(date.getMonth() + direction);
-  } else if (view.value === 'year') {
-    date.setFullYear(date.getFullYear() + direction);
+  const date = parseDateKey(anchor.value) ?? new Date();
+  const desiredDay = date.getDate();
+  if (view.value === 'month' || view.value === 'year') {
+    // Avoid day overflow when moving from Jan 31 to February, or Feb 29 to a non-leap year.
+    date.setDate(1);
+    if (view.value === 'month') date.setMonth(date.getMonth() + direction);
+    else date.setFullYear(date.getFullYear() + direction);
+    const daysInMonth = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+    date.setDate(Math.min(desiredDay, daysInMonth));
   } else if (view.value === 'week') {
     date.setDate(date.getDate() + direction * 7);
   } else {

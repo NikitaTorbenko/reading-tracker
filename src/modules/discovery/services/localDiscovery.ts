@@ -54,6 +54,19 @@ function feedbackExcluded(feedback: RecommendationFeedback[]) {
   return excluded;
 }
 
+/** Matches plain muted terms (and legacy genre:/tag: prefixes) against book metadata. */
+function isMuted(book: Book, muted: Set<string>): boolean {
+  if (muted.size === 0) return false;
+  const terms = [...muted]
+    .map((entry) => entry.trim().toLowerCase().replace(/^(genre|tag):/, ''))
+    .filter(Boolean);
+  if (terms.length === 0) return false;
+  const values = [book.title, ...(book.genres ?? []), ...(book.tags ?? [])].map((v) =>
+    v.toLowerCase(),
+  );
+  return terms.some((term) => values.some((v) => v.includes(term)));
+}
+
 function confidenceFor(score: number): DiscoveredBook['confidence'] {
   if (score >= 5) return 'high';
   if (score >= 2.5) return 'medium';
@@ -113,7 +126,8 @@ export function buildLocalRecommendations(input: LocalRecommendationInput): Reco
     (b) =>
       !excluded.has(b.id) &&
       b.status !== 'dropped' &&
-      !positive.some((p) => p.id === b.id),
+      !positive.some((p) => p.id === b.id) &&
+      !isMuted(b, muted),
   );
 
   const items: DiscoveredBook[] = [];
@@ -186,6 +200,7 @@ export interface LocalSemanticInput {
   books: Book[];
   feedback: RecommendationFeedback[];
   allowNotes: boolean;
+  mutedSignals?: string[];
   limit?: number;
 }
 
@@ -194,6 +209,7 @@ export function buildLocalSemanticSearch(input: LocalSemanticInput): SemanticSea
   const { query, anchorBookIds, books, feedback, allowNotes } = input;
   const limit = input.limit ?? 15;
   const excluded = feedbackExcluded(feedback);
+  const muted = new Set((input.mutedSignals ?? []).map((s) => s.toLowerCase()));
   const anchors = books.filter((b) => anchorBookIds.includes(b.id));
 
   const queryTerms = new Set(tokens(query));
@@ -207,7 +223,7 @@ export function buildLocalSemanticSearch(input: LocalSemanticInput): SemanticSea
 
   const items: DiscoveredBook[] = [];
   for (const book of books) {
-    if (excluded.has(book.id)) continue;
+    if (excluded.has(book.id) || isMuted(book, muted)) continue;
     const text = `${book.title} ${book.author} ${book.genres.join(' ')} ${book.tags.join(' ')} ${book.series ?? ''} ${allowNotes ? (book.notes ?? '') : ''}`;
     const bookTerms = new Set(tokens(text));
     const matched = [...queryTerms].filter((t) => bookTerms.has(t));
