@@ -1,5 +1,4 @@
 ﻿import { defineStore } from 'pinia';
-import { createId } from '../../../shared/utils/id';
 import {
   characterInputSchema,
   characterRelationshipInputSchema,
@@ -107,7 +106,7 @@ export const useJournalStore = defineStore('journal', {
 
     async addQuote(bookId: string, input: Omit<JournalQuoteInput, 'bookId' | 'entryId'>) {
       const state = this.ensureState(bookId);
-      const entryId = state.entry?.id ?? createId();
+      const entryId = state.entry?.id ?? null;
       const parsed = journalQuoteInputSchema.parse(input);
       const quote = await journalRepository.addQuote({ ...parsed, bookId, entryId });
       state.quotes = [...state.quotes, quote];

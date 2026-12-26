@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRatingStore } from '../stores/rating.store';
 import type { RatingCriterion } from '../types/rating';
+import { normalizeRating } from '../utils/rating';
 
 const props = defineProps<{ bookId: string }>();
 const rating = useRatingStore();
@@ -35,13 +36,11 @@ function hasValue(criterion: RatingCriterion): boolean {
 }
 
 function starCount(criterion: RatingCriterion): number {
-  const ratio = (valueFor(criterion) - criterion.min) / (criterion.max - criterion.min);
-  return Math.round(ratio * 5);
+  return Math.round(normalizeRating(valueFor(criterion), criterion) * 5);
 }
 
 function barPercent(criterion: RatingCriterion): number {
-  const ratio = (valueFor(criterion) - criterion.min) / (criterion.max - criterion.min);
-  return Math.round(ratio * 100);
+  return Math.round(normalizeRating(valueFor(criterion), criterion) * 100);
 }
 
 function presetOptions() {

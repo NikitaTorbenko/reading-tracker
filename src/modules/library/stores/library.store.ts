@@ -2,6 +2,12 @@ import { defineStore } from 'pinia';
 import { bookInputSchema } from '../schemas/book.schema';
 import { booksRepository } from '../repositories/books.repository';
 import type { Book, BookInput, BookStatus } from '../types/book';
+import {
+  facetOptions,
+  filterAndSortBooks,
+  singleFacetOptions,
+  type LibrarySortKey,
+} from '../utils/libraryFilter';
 
 interface LibraryState {
   books: Book[];
@@ -11,10 +17,11 @@ interface LibraryState {
   searchQuery: string;
   statusFilter: 'all' | BookStatus;
   favoritesOnly: boolean;
-}
-
-function normalize(text: string): string {
-  return text.trim().toLowerCase();
+  genreFilter: string;
+  tagFilter: string;
+  seriesFilter: string;
+  publisherFilter: string;
+  sortBy: LibrarySortKey;
 }
 
 export const useLibraryStore = defineStore('library', {
@@ -26,35 +33,53 @@ export const useLibraryStore = defineStore('library', {
     searchQuery: '',
     statusFilter: 'all',
     favoritesOnly: false,
+    genreFilter: '',
+    tagFilter: '',
+    seriesFilter: '',
+    publisherFilter: '',
+    sortBy: 'updated_desc',
   }),
 
   getters: {
     filteredBooks(state): Book[] {
-      const query = normalize(state.searchQuery);
-
-      return state.books.filter((book) => {
-        if (state.statusFilter !== 'all' && book.status !== state.statusFilter) {
-          return false;
-        }
-        if (state.favoritesOnly && !book.favorite) {
-          return false;
-        }
-        if (!query) return true;
-
-        const haystack = [
-          book.title,
-          book.author,
-          book.series ?? '',
-          book.publisher ?? '',
-          book.isbn ?? '',
-          ...book.genres,
-          ...book.tags,
-        ]
-          .join(' ')
-          .toLowerCase();
-
-        return haystack.includes(query);
+      return filterAndSortBooks(state.books, {
+        query: state.searchQuery,
+        status: state.statusFilter,
+        favoritesOnly: state.favoritesOnly,
+        genre: state.genreFilter,
+        tag: state.tagFilter,
+        series: state.seriesFilter,
+        publisher: state.publisherFilter,
+        sort: state.sortBy,
       });
+    },
+
+    genreOptions(state): string[] {
+      return facetOptions(state.books, 'genres');
+    },
+
+    tagOptions(state): string[] {
+      return facetOptions(state.books, 'tags');
+    },
+
+    seriesOptions(state): string[] {
+      return singleFacetOptions(state.books, 'series');
+    },
+
+    publisherOptions(state): string[] {
+      return singleFacetOptions(state.books, 'publisher');
+    },
+
+    hasActiveFilters(state): boolean {
+      return Boolean(
+        state.searchQuery.trim() ||
+          state.statusFilter !== 'all' ||
+          state.favoritesOnly ||
+          state.genreFilter ||
+          state.tagFilter ||
+          state.seriesFilter ||
+          state.publisherFilter,
+      );
     },
 
     counts(state): Record<'all' | BookStatus, number> {
@@ -158,6 +183,36 @@ export const useLibraryStore = defineStore('library', {
 
     toggleFavoritesOnly() {
       this.favoritesOnly = !this.favoritesOnly;
+    },
+
+    setGenreFilter(value: string) {
+      this.genreFilter = value;
+    },
+
+    setTagFilter(value: string) {
+      this.tagFilter = value;
+    },
+
+    setSeriesFilter(value: string) {
+      this.seriesFilter = value;
+    },
+
+    setPublisherFilter(value: string) {
+      this.publisherFilter = value;
+    },
+
+    setSortBy(value: LibrarySortKey) {
+      this.sortBy = value;
+    },
+
+    resetFilters() {
+      this.searchQuery = '';
+      this.statusFilter = 'all';
+      this.favoritesOnly = false;
+      this.genreFilter = '';
+      this.tagFilter = '';
+      this.seriesFilter = '';
+      this.publisherFilter = '';
     },
   },
 });

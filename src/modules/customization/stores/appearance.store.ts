@@ -34,6 +34,18 @@ function applyToDom(config: AppearanceConfig) {
     root.style.setProperty('--custom-color-accent', config.customColors.accent);
     root.style.setProperty('--custom-color-heading', config.customColors.heading);
   }
+
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute(
+      'content',
+      config.palette === 'custom'
+        ? config.customColors.accent
+        : config.theme === 'dark'
+          ? '#1d1a18'
+          : '#a86d4f',
+    );
+  }
 }
 
 export const useAppearanceStore = defineStore('appearance', {
@@ -66,13 +78,22 @@ export const useAppearanceStore = defineStore('appearance', {
     },
 
     async applyPatch(patch: Partial<AppearanceConfig>) {
-      this.config = {
+      const next: AppearanceConfig = {
         ...this.config,
         ...patch,
         customColors: { ...this.config.customColors, ...(patch.customColors ?? {}) },
       };
-      applyToDom(this.config);
-      await appearanceRepository.saveConfig(this.config);
+      // Persist first: a failed IndexedDB write must not leave the UI showing an unsaved theme.
+      this.error = null;
+      try {
+        await appearanceRepository.saveConfig(next);
+        this.config = next;
+        applyToDom(next);
+      } catch (error) {
+        this.error = error instanceof Error ? error.message : 'Не удалось сохранить оформление.';
+        console.error('[appearance] saveConfig failed', error);
+        throw error;
+      }
     },
 
     async applyStylePreset(style: AppearanceConfig['palette']) {
@@ -85,9 +106,16 @@ export const useAppearanceStore = defineStore('appearance', {
     },
 
     async savePreset(name: string) {
-      const preset = await appearanceRepository.savePreset(name, this.config);
-      this.presets = [...this.presets, preset].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-      return preset;
+      this.error = null;
+      try {
+        const preset = await appearanceRepository.savePreset(name, this.config);
+        this.presets = [...this.presets, preset].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+        return preset;
+      } catch (error) {
+        this.error = error instanceof Error ? error.message : 'Не удалось сохранить пресет.';
+        console.error('[appearance] savePreset failed', error);
+        throw error;
+      }
     },
 
     async applyPreset(presetId: string) {
@@ -97,8 +125,15 @@ export const useAppearanceStore = defineStore('appearance', {
     },
 
     async removePreset(id: string) {
-      await appearanceRepository.softDeletePreset(id);
-      this.presets = this.presets.filter((p) => p.id !== id);
+      this.error = null;
+      try {
+        await appearanceRepository.softDeletePreset(id);
+        this.presets = this.presets.filter((p) => p.id !== id);
+      } catch (error) {
+        this.error = error instanceof Error ? error.message : 'Не удалось удалить пресет.';
+        console.error('[appearance] softDeletePreset failed', error);
+        throw error;
+      }
     },
   },
 });

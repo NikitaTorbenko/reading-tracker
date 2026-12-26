@@ -18,6 +18,8 @@ function offlineShellPlugin(): Plugin {
         '/manifest.webmanifest',
         '/favicon.svg',
         '/icons/icon.svg',
+        '/icons/icon-192.png',
+        '/icons/icon-512.png',
       ]);
       for (const fileName of Object.keys(bundle)) {
         if (/\.(js|css|svg|png|woff2?)$/.test(fileName)) {
@@ -38,7 +40,6 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => cache.addAll(PRECACHE))
-      .then(() => self.skipWaiting())
   );
 });
 

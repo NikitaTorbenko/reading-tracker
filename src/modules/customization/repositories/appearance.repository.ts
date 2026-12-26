@@ -5,6 +5,7 @@ import {
   type AppearanceConfig,
   type AppearancePreset,
 } from '../types/customization';
+import { appearanceConfigSchema } from '../schemas/appearance.schema';
 
 const CONFIG_KEY = 'appearance:config';
 
@@ -17,19 +18,20 @@ export const appearanceRepository = {
     const row = await db.meta.get(CONFIG_KEY);
     if (!row) return { ...DEFAULT_APPEARANCE, customColors: { ...DEFAULT_APPEARANCE.customColors } };
     try {
-      const parsed = JSON.parse(row.value) as AppearanceConfig;
-      return {
+      const candidate = {
         ...DEFAULT_APPEARANCE,
-        ...parsed,
-        customColors: { ...DEFAULT_APPEARANCE.customColors, ...(parsed.customColors ?? {}) },
+        ...(JSON.parse(row.value) as Partial<AppearanceConfig>),
       };
-    } catch {
+      return appearanceConfigSchema.parse(candidate);
+    } catch (error) {
+      console.warn('[appearance] stored config is invalid, using defaults', error);
       return { ...DEFAULT_APPEARANCE, customColors: { ...DEFAULT_APPEARANCE.customColors } };
     }
   },
 
   async saveConfig(config: AppearanceConfig): Promise<void> {
-    await db.meta.put({ key: CONFIG_KEY, value: JSON.stringify(config) });
+    const valid = appearanceConfigSchema.parse(config);
+    await db.meta.put({ key: CONFIG_KEY, value: JSON.stringify(valid) });
   },
 
   async listPresets(): Promise<AppearancePreset[]> {
@@ -42,7 +44,7 @@ export const appearanceRepository = {
     const row: AppearancePreset = {
       id: createId(),
       name,
-      config: JSON.parse(JSON.stringify(config)) as AppearanceConfig,
+      config: appearanceConfigSchema.parse(config),
       createdAt: ts,
       updatedAt: ts,
       deletedAt: null,

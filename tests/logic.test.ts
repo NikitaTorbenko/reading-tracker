@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { zipSync, strToU8 } from 'fflate';
+import { db, DB_SCHEMA_VERSION } from '../src/modules/database/db';
 import { inspectBackupZip, validateDatabase } from '../src/modules/backup/services/backup.service';
 import { isValidIsbn, normalizeIsbn } from '../src/modules/book-search/utils/isbn';
 import {
   eachDateKey,
   monthGridKeys,
   parseDateKey,
+  shiftCalendarKey,
   shiftDateKey,
   startOfWeekKey,
   toDateKey,
@@ -19,6 +21,12 @@ import { discoveryService } from '../src/modules/discovery/services/discovery.se
 import type { Book } from '../src/modules/library/types/book';
 import type { BookCriterionRating, RatingCriterion } from '../src/modules/rating-system/types/rating';
 import type { PreferenceSnapshot, RecommendationFeedback } from '../src/modules/discovery/types/discovery';
+import { clampRating, normalizeRating } from '../src/modules/rating-system/utils/rating';
+import { journalEntryInputSchema } from '../src/modules/reading-journal/schemas/journal.schema';
+import { appearanceConfigSchema } from '../src/modules/customization/schemas/appearance.schema';
+import { DEFAULT_APPEARANCE } from '../src/modules/customization/types/customization';
+import { truncateMetadata } from '../src/modules/book-search/services/metadata.service';
+import { facetOptions, filterAndSortBooks } from '../src/modules/library/utils/libraryFilter';
 
 const ts = '2026-01-01T00:00:00.000Z';
 
@@ -56,6 +64,8 @@ test('date keys handle month boundaries and invalid dates', () => {
   assert.equal(startOfWeekKey('2026-01-07'), '2026-01-05'); // Monday
   assert.equal(eachDateKey('2026-02-27', '2026-03-02').length, 4);
   assert.equal(monthGridKeys(2026, 0).length, 42);
+  assert.equal(shiftCalendarKey('2026-01-31', 1), '2026-02-28');
+  assert.equal(shiftCalendarKey('2024-02-29', 12), '2025-02-28');
 });
 
 test('local recommendations use only positive signals and respect feedback', () => {
@@ -94,6 +104,16 @@ test('local recommendations use only positive signals and respect feedback', () 
     mutedSignals: [],
   });
   assert.ok(!second.items.some((i) => i.bookId === 'c'), 'dismissed book must not repeat');
+
+  const muted = buildLocalRecommendations({
+    books,
+    ratings,
+    criteria,
+    feedback: [],
+    snapshots: [],
+    mutedSignals: ['магия'],
+  });
+  assert.ok(!muted.items.some((i) => i.bookId === 'c'), 'muted themes must be excluded');
 });
 
 test('local semantic search ranks library books without fabricating titles', () => {
@@ -147,6 +167,17 @@ test('backup validation accepts meta rows keyed by `key` and rejects rows withou
   assert.equal(dump.meta[0].key, 'schemaVersion');
   assert.equal(dump.books[0].id, 'b1');
   assert.throws(() => validateDatabase({ meta: [{ value: '6' }] }), /первичного ключа/);
+  assert.throws(() => validateDatabase({ unknownTable: [{ id: 'x' }] }), /неизвестную таблицу/);
+
+  // Every Dexie table in the current schema must accept a valid row.
+  const allTables = Object.fromEntries(
+    db.tables.map((table) => [
+      table.name,
+      [table.schema.primKey.keyPath === 'key' ? { key: 'k', value: 'v' } : { id: 'row-1' }],
+    ]),
+  );
+  assert.equal(Object.keys(validateDatabase(allTables)).length, db.tables.length);
+  assert.equal(DB_SCHEMA_VERSION, 7);
 });
 
 test('backup import rejects corrupt archives, checksums and future schema versions', async () => {
@@ -206,4 +237,120 @@ test('backup import rejects corrupt archives, checksums and future schema versio
       ),
     /неизвестную таблицу/,
   );
+
+  const missingMediaBytes = strToU8(
+    JSON.stringify({
+      books: [{ id: 'b1', title: 'Книга', coverBlob: { __mediaRef: 'media/books/b1/coverBlob' } }],
+    }),
+  );
+  const missingMediaManifest = {
+    ...goodManifest,
+    checksums: { 'database.json': await sha256(missingMediaBytes) },
+  };
+  await assert.rejects(
+    () =>
+      inspectBackupZip(
+        zipFile({
+          'manifest.json': strToU8(JSON.stringify(missingMediaManifest)),
+          'database.json': missingMediaBytes,
+        }),
+      ),
+    /отсутствует медиафайл/,
+  );
+});
+
+test('rating normalization clamps values after criterion range changes', () => {
+  const oldCriterion: RatingCriterion = {
+    id: 'c1',
+    name: 'Сюжет',
+    min: 0,
+    max: 10,
+    step: 1,
+    weight: 1,
+    visualization: 'slider',
+    sortOrder: 0,
+    isDefault: false,
+    createdAt: ts,
+    updatedAt: ts,
+    deletedAt: null,
+  };
+  const rating: BookCriterionRating = {
+    id: 'r1',
+    bookId: 'b1',
+    criterionId: 'c1',
+    value: 8,
+    createdAt: ts,
+    updatedAt: ts,
+    deletedAt: null,
+  };
+  assert.equal(normalizeRating(rating.value, oldCriterion), 0.8);
+  const narrowed = { ...oldCriterion, min: 0, max: 5 };
+  assert.equal(clampRating(rating.value, narrowed), 5);
+  assert.equal(normalizeRating(rating.value, narrowed), 1);
+});
+
+test('journal schema rejects impossible calendar dates', () => {
+  const base = {
+    overallRating: null,
+    impressions: '',
+    notes: '',
+    pros: [],
+    cons: [],
+    favoriteScenes: [],
+    startDate: '2026-02-31',
+    endDate: null,
+    spoilerWarningNotes: false,
+  };
+  assert.throws(() => journalEntryInputSchema.parse(base), /несуществующая дата/);
+  assert.equal(journalEntryInputSchema.parse({ ...base, startDate: '2024-02-29' }).startDate, '2024-02-29');
+});
+
+test('appearance schema and external metadata truncation protect stored data', () => {
+  assert.equal(appearanceConfigSchema.parse(DEFAULT_APPEARANCE).theme, 'light');
+  assert.throws(
+    () => appearanceConfigSchema.parse({ ...DEFAULT_APPEARANCE, theme: 'neon' }),
+    /Invalid option/,
+  );
+  assert.throws(
+    () =>
+      appearanceConfigSchema.parse({
+        ...DEFAULT_APPEARANCE,
+        customColors: { ...DEFAULT_APPEARANCE.customColors, bg: 'not-a-color' },
+      }),
+    /#RRGGBB/,
+  );
+
+  const truncated = truncateMetadata({
+    source: 'openlibrary',
+    title: 'А'.repeat(300),
+    author: 'Б'.repeat(200),
+    publisher: 'В'.repeat(200),
+    genres: ['Г'.repeat(100), '', '   '],
+  });
+  assert.equal(truncated.title.length, 200);
+  assert.equal(truncated.author.length, 160);
+  assert.equal(truncated.publisher?.length, 120);
+  assert.deepEqual(truncated.genres, ['Г'.repeat(60)]);
+});
+
+test('library facets, filters and sorting keep expected books', () => {
+  const books = [
+    book('a', { title: 'Ведьмак', author: 'А. Сапковский', genres: ['Фэнтези'], tags: ['мрачное'], series: 'Ведьмак', publisher: 'АСТ', year: 1993 }),
+    book('b', { title: 'Дюна', author: 'Ф. Герберт', genres: ['Фантастика'], tags: ['космос'], year: 1965 }),
+  ];
+  assert.deepEqual(facetOptions(books, 'genres'), ['Фантастика', 'Фэнтези']);
+  const base = {
+    query: '',
+    status: 'all' as const,
+    favoritesOnly: false,
+    genre: '',
+    tag: '',
+    series: '',
+    publisher: '',
+    sort: 'title_asc' as const,
+  };
+  assert.deepEqual(filterAndSortBooks(books, base).map((b) => b.id), ['a', 'b']);
+  assert.deepEqual(filterAndSortBooks(books, { ...base, genre: 'Фэнтези' }).map((b) => b.id), ['a']);
+  assert.deepEqual(filterAndSortBooks(books, { ...base, sort: 'year_desc' }).map((b) => b.id), ['a', 'b']);
+  assert.deepEqual(filterAndSortBooks(books, { ...base, query: 'космос' }).map((b) => b.id), ['b']);
 });

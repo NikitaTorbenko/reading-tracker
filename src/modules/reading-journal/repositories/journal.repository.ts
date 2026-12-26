@@ -132,10 +132,18 @@ export const journalRepository = {
   },
 
   async softDeleteCharacter(id: string): Promise<void> {
-    const existing = await db.characters.get(id);
-    if (!existing || existing.deletedAt) return;
     const ts = nowIso();
-    await db.characters.put({ ...existing, deletedAt: ts, updatedAt: ts });
+    await db.transaction('rw', [db.characters, db.characterRelationships], async () => {
+      const existing = await db.characters.get(id);
+      if (!existing || existing.deletedAt) return;
+      await db.characters.put({ ...existing, deletedAt: ts, updatedAt: ts });
+      const relationships = await db.characterRelationships.where('bookId').equals(existing.bookId).toArray();
+      for (const rel of relationships) {
+        if (!rel.deletedAt && (rel.fromCharacterId === id || rel.toCharacterId === id)) {
+          await db.characterRelationships.put({ ...rel, deletedAt: ts, updatedAt: ts });
+        }
+      }
+    });
   },
 
   async listRelationshipsByBook(bookId: string): Promise<CharacterRelationship[]> {

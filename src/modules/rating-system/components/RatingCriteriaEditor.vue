@@ -112,7 +112,9 @@ function openPresetDialog(preset?: RatingPreset) {
   presetForm.name = preset?.name ?? '';
   presetForm.description = preset?.description ?? '';
   presetForm.genre = preset?.genre ?? '';
-  presetForm.criterionIds = [...(preset?.criterionIds ?? activeCriteria.value.map((c) => c.id))];
+  const defaults = activeCriteria.value.filter((c) => c.isDefault);
+  const initialIds = (defaults.length > 0 ? defaults : activeCriteria.value).map((c) => c.id);
+  presetForm.criterionIds = [...(preset?.criterionIds ?? initialIds)];
   presetDialogOpen.value = true;
 }
 
@@ -299,7 +301,7 @@ async function deletePreset(preset: RatingPreset) {
             </div>
             <label class="checkbox-field">
               <input v-model="criterionForm.isDefault" type="checkbox" />
-              <span>Включать в базовый набор</span>
+              <span>Базовый критерий (выбирается по умолчанию в новых пресетах)</span>
             </label>
             <p v-if="criterionError" class="field-error" role="status">{{ criterionError }}</p>
             <div class="dialog-actions">

@@ -5,6 +5,7 @@ import { BookPlus, Heart, Pencil, Search, Trash2 } from 'lucide-vue-next';
 import { useLibraryStore } from '../stores/library.store';
 import BookFormDialog from '../components/BookFormDialog.vue';
 import { BOOK_STATUS_LABELS, BOOK_STATUSES, type Book, type BookInput, type BookStatus } from '../types/book';
+import { LIBRARY_SORT_KEYS, LIBRARY_SORT_LABELS, type LibrarySortKey } from '../utils/libraryFilter';
 import { useObjectUrl } from '../../../shared/composables/useObjectUrl';
 
 const library = useLibraryStore();
@@ -117,6 +118,58 @@ function statusLabel(status: BookStatus): string {
           <Heart :size="18" aria-hidden="true" />
           <span>Избранное</span>
         </button>
+
+        <label class="filter-label">
+          <span>Сортировка</span>
+          <select
+            class="input"
+            :value="library.sortBy"
+            @change="library.setSortBy(($event.target as HTMLSelectElement).value as LibrarySortKey)"
+          >
+            <option v-for="key in LIBRARY_SORT_KEYS" :key="key" :value="key">
+              {{ LIBRARY_SORT_LABELS[key] }}
+            </option>
+          </select>
+        </label>
+      </div>
+
+      <div v-if="library.genreOptions.length || library.tagOptions.length || library.seriesOptions.length || library.publisherOptions.length" class="toolbar-filters">
+        <label v-if="library.genreOptions.length" class="filter-label">
+          <span>Жанр</span>
+          <select class="input" :value="library.genreFilter" @change="library.setGenreFilter(($event.target as HTMLSelectElement).value)">
+            <option value="">Все жанры</option>
+            <option v-for="genre in library.genreOptions" :key="genre" :value="genre">{{ genre }}</option>
+          </select>
+        </label>
+        <label v-if="library.tagOptions.length" class="filter-label">
+          <span>Тег</span>
+          <select class="input" :value="library.tagFilter" @change="library.setTagFilter(($event.target as HTMLSelectElement).value)">
+            <option value="">Все теги</option>
+            <option v-for="tag in library.tagOptions" :key="tag" :value="tag">#{{ tag }}</option>
+          </select>
+        </label>
+        <label v-if="library.seriesOptions.length" class="filter-label">
+          <span>Серия</span>
+          <select class="input" :value="library.seriesFilter" @change="library.setSeriesFilter(($event.target as HTMLSelectElement).value)">
+            <option value="">Все серии</option>
+            <option v-for="series in library.seriesOptions" :key="series" :value="series">{{ series }}</option>
+          </select>
+        </label>
+        <label v-if="library.publisherOptions.length" class="filter-label">
+          <span>Издательство</span>
+          <select class="input" :value="library.publisherFilter" @change="library.setPublisherFilter(($event.target as HTMLSelectElement).value)">
+            <option value="">Все издательства</option>
+            <option v-for="publisher in library.publisherOptions" :key="publisher" :value="publisher">{{ publisher }}</option>
+          </select>
+        </label>
+        <button
+          v-if="library.hasActiveFilters"
+          type="button"
+          class="btn btn-ghost btn-sm"
+          @click="library.resetFilters()"
+        >
+          Сбросить фильтры
+        </button>
       </div>
     </section>
 
@@ -135,7 +188,7 @@ function statusLabel(status: BookStatus): string {
       <p class="empty-text">
         {{
           library.books.length === 0
-            ? 'Добавьте первую книгу вручную. Позже здесь появятся поиск по источникам и сканирование ISBN.'
+            ? 'Добавьте книгу вручную, найдите по названию, автору или ISBN либо отсканируйте штрихкод камерой.'
             : 'Попробуйте изменить поиск или фильтры.'
         }}
       </p>

@@ -13,6 +13,8 @@ import type {
   RatingPreset,
   RatingPresetInput,
 } from '../types/rating';
+import { clampRating, normalizeRating } from '../utils/rating';
+import { ratingCriterionInputSchema, ratingPresetInputSchema } from '../schemas/rating.schema';
 
 export const DEFAULT_RATING_CRITERIA: RatingCriterionInput[] = [
   { name: 'Сюжет', description: 'Захватывает ли история, логичность и повороты', min: 0, max: 10, step: 1, weight: 1, visualization: 'slider', sortOrder: 0, isDefault: true },
@@ -84,10 +86,7 @@ export const useRatingStore = defineStore('rating', {
           const criterion = state.criteria.find((c) => c.id === rating.criterionId);
           if (!criterion) continue;
           const weight = Math.max(0, criterion.weight);
-          const normalized =
-            criterion.max > criterion.min
-              ? (rating.value - criterion.min) / (criterion.max - criterion.min)
-              : 0;
+          const normalized = normalizeRating(rating.value, criterion);
           weightedSum += normalized * 10 * weight;
           totalWeight += weight;
         }
@@ -117,17 +116,32 @@ export const useRatingStore = defineStore('rating', {
     },
 
     async addCriterion(input: RatingCriterionInput) {
-      const row = await ratingCriteriaRepository.create(input);
+      const parsed = ratingCriterionInputSchema.parse(input);
+      const row = await ratingCriteriaRepository.create(parsed);
       this.criteria = [...this.criteria, row];
       return row;
     },
 
     async updateCriterion(id: string, patch: Partial<RatingCriterionInput>) {
-      const updated = await ratingCriteriaRepository.update(id, patch);
+      const parsed = ratingCriterionInputSchema.partial().parse(patch);
+      const updated = await ratingCriteriaRepository.update(id, parsed);
       if (updated) {
         this.criteria = this.criteria.map((c) => (c.id === id ? updated : c));
+        // Existing ratings are clamped in the repository; refresh in-memory state too.
+        if (parsed.min !== undefined || parsed.max !== undefined) {
+          await this.loadBookRatingsForCriteria(id, updated);
+        }
       }
       return updated;
+    },
+
+    async loadBookRatingsForCriteria(criterionId: string, criterion: RatingCriterion) {
+      for (const [bookId, rows] of Object.entries(this.bookRatings)) {
+        if (!rows.some((r) => r.criterionId === criterionId)) continue;
+        this.bookRatings[bookId] = rows.map((r) =>
+          r.criterionId === criterionId ? { ...r, value: clampRating(r.value, criterion) } : r,
+        );
+      }
     },
 
     async removeCriterion(id: string) {
@@ -140,13 +154,15 @@ export const useRatingStore = defineStore('rating', {
     },
 
     async addPreset(input: RatingPresetInput) {
-      const row = await ratingPresetsRepository.create(input);
+      const parsed = ratingPresetInputSchema.parse(input);
+      const row = await ratingPresetsRepository.create(parsed);
       this.presets = [...this.presets, row].sort((a, b) => a.name.localeCompare(b.name, 'ru'));
       return row;
     },
 
     async updatePreset(id: string, patch: Partial<RatingPresetInput>) {
-      const updated = await ratingPresetsRepository.update(id, patch);
+      const parsed = ratingPresetInputSchema.partial().parse(patch);
+      const updated = await ratingPresetsRepository.update(id, parsed);
       if (updated) {
         this.presets = this.presets.map((p) => (p.id === id ? updated : p));
       }
@@ -182,7 +198,9 @@ export const useRatingStore = defineStore('rating', {
     },
 
     async setBookRating(bookId: string, criterionId: string, value: number) {
-      const row = await criterionRatingsRepository.setValue(bookId, criterionId, value);
+      const criterion = this.criteria.find((c) => c.id === criterionId);
+      const safeValue = criterion ? clampRating(value, criterion) : value;
+      const row = await criterionRatingsRepository.setValue(bookId, criterionId, safeValue);
       const existing = this.bookRatings[bookId] ?? [];
       const without = existing.filter((r) => r.criterionId !== criterionId);
       this.bookRatings[bookId] = [...without, row];

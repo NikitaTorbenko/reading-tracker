@@ -48,6 +48,7 @@ function cloneSnapshot(snapshot: RoomSnapshot): RoomSnapshot {
 }
 
 let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
+let lastCoalescedAt = 0;
 
 export const useBookshelfStore = defineStore('bookshelf', {
   state: (): BookshelfState => ({
@@ -137,7 +138,8 @@ export const useBookshelfStore = defineStore('bookshelf', {
     },
 
     async selectRoom(roomId: string | null) {
-      if (roomId !== this.activeRoomId) await this.flushAutosave().catch(() => undefined);
+      // Never discard unsaved composition if the flush fails; surface the error instead.
+      if (roomId !== this.activeRoomId) await this.flushAutosave();
       this.activeRoomId = roomId;
       this.selection = [];
       this.past = [];
@@ -154,6 +156,7 @@ export const useBookshelfStore = defineStore('bookshelf', {
     },
 
     async createRoom(input: Partial<RoomInput> = {}) {
+      await this.flushAutosave();
       const room = await bookshelfRepository.createRoom({
         name: input.name ?? 'Новая комната',
         width: input.width ?? 1000,
@@ -187,8 +190,15 @@ export const useBookshelfStore = defineStore('bookshelf', {
       }
     },
 
-    snapshotBeforeChange() {
+    /** Coalesces continuous slider/color changes into a single undo step. */
+    snapshotBeforeChange(coalesce = false) {
       if (!this.snapshot) return;
+      const now = Date.now();
+      if (coalesce && now - lastCoalescedAt < 800) {
+        lastCoalescedAt = now;
+        return;
+      }
+      lastCoalescedAt = coalesce ? now : 0;
       this.past = [...this.past.slice(-39), cloneSnapshot(this.snapshot)];
       this.future = [];
     },
@@ -288,9 +298,9 @@ export const useBookshelfStore = defineStore('bookshelf', {
       this.commit();
     },
 
-    updateRoom(patch: Partial<RoomInput>) {
+    updateRoom(patch: Partial<RoomInput>, coalesce = false) {
       if (!this.snapshot) return;
-      this.snapshotBeforeChange();
+      this.snapshotBeforeChange(coalesce);
       this.snapshot.room = { ...this.snapshot.room, ...patch };
       this.commit();
     },
@@ -309,11 +319,11 @@ export const useBookshelfStore = defineStore('bookshelf', {
       return shelf;
     },
 
-    updateShelf(id: string, patch: Partial<ShelfInput>) {
+    updateShelf(id: string, patch: Partial<ShelfInput>, coalesce = false) {
       if (!this.snapshot) return;
       const shelf = this.snapshot.shelves.find((s) => s.id === id);
       if (!shelf) return;
-      this.snapshotBeforeChange();
+      this.snapshotBeforeChange(coalesce);
       Object.assign(shelf, patch);
       this.commit();
     },
@@ -450,11 +460,11 @@ export const useBookshelfStore = defineStore('bookshelf', {
       return item;
     },
 
-    updateItem(id: string, patch: Partial<ShelfItemInput>) {
+    updateItem(id: string, patch: Partial<ShelfItemInput>, coalesce = false) {
       if (!this.snapshot) return;
       const item = this.snapshot.items.find((i) => i.id === id);
       if (!item) return;
-      this.snapshotBeforeChange();
+      this.snapshotBeforeChange(coalesce);
       Object.assign(item, patch);
       this.commit();
     },
@@ -481,11 +491,11 @@ export const useBookshelfStore = defineStore('bookshelf', {
       return placement;
     },
 
-    updatePlacement(id: string, patch: Partial<PlacementInput>) {
+    updatePlacement(id: string, patch: Partial<PlacementInput>, coalesce = false) {
       if (!this.snapshot) return;
       const placement = this.snapshot.placements.find((p) => p.id === id);
       if (!placement) return;
-      this.snapshotBeforeChange();
+      this.snapshotBeforeChange(coalesce);
       Object.assign(placement, patch);
       this.commit();
     },

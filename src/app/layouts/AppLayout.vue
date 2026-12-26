@@ -13,10 +13,10 @@ import {
 } from 'lucide-vue-next';
 import { computed } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
-import { useOnline } from '@vueuse/core';
+import { useNetworkStatus } from '../../shared/composables/useNetworkStatus';
 
 const route = useRoute();
-const isOnline = useOnline();
+const { status: networkStatus } = useNetworkStatus();
 
 const navItems = [
   { to: '/', label: 'Главная', icon: House, name: 'home' },
@@ -56,13 +56,14 @@ function isActive(name: string): boolean {
         </div>
       </div>
 
-      <nav class="nav" aria-label="Основная навигация">
+      <nav class="nav" aria-label="Боковая навигация">
         <RouterLink
           v-for="item in navItems"
           :key="item.name"
           :to="item.to"
           class="nav-link"
           :class="{ active: isActive(item.name) }"
+          :aria-current="isActive(item.name) ? 'page' : undefined"
         >
           <component :is="item.icon" :size="20" class="nav-icon" aria-hidden="true" />
           <span class="nav-label">{{ item.label }}</span>
@@ -83,8 +84,13 @@ function isActive(name: string): boolean {
           <p class="topbar-eyebrow">Reading Tracker</p>
           <h1 class="topbar-title">{{ currentTitle }}</h1>
         </div>
-        <span v-if="!isOnline" class="network-pill" role="status" title="Локальные данные доступны; внешний поиск и скачивание обложек требуют интернета">
-          Офлайн · локальные данные доступны
+        <span
+          v-if="networkStatus !== 'online'"
+          class="network-pill"
+          role="status"
+          title="Локальные данные доступны; внешний поиск и скачивание обложек требуют интернета"
+        >
+          {{ networkStatus === 'offline' ? 'Офлайн' : 'Внешние сервисы недоступны' }} · локальные данные доступны
         </span>
       </header>
 
@@ -99,8 +105,9 @@ function isActive(name: string): boolean {
         :key="item.name"
         :to="item.to"
         class="mobile-nav-link"
-        :class="{ active: route.name === item.name }"
+        :class="{ active: isActive(item.name) }"
         :aria-label="item.label"
+        :aria-current="isActive(item.name) ? 'page' : undefined"
       >
         <component :is="item.icon" :size="20" aria-hidden="true" />
         <span>{{ item.label }}</span>

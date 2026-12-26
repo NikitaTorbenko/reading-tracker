@@ -6,6 +6,10 @@ const IsbnScannerDialog = defineAsyncComponent(
   () => import('../../barcode-scanner/components/IsbnScannerDialog.vue'),
 );
 import { metadataService, type BookMetadata } from '../../book-search/services/metadata.service';
+import { isValidIsbn, normalizeIsbn } from '../../book-search/utils/isbn';
+import { useLibraryStore } from '../stores/library.store';
+
+const library = useLibraryStore();
 
 const props = defineProps<{
   open: boolean;
@@ -42,10 +46,9 @@ const metadataLoading = ref(false);
 const metadataError = ref<string | null>(null);
 const metadataResults = ref<BookMetadata[]>([]);
 const metadataOpen = ref(false);
+const formError = ref<string | null>(null);
 
 const isEditing = computed(() => Boolean(props.book));
-const titleId = 'book-title-input';
-const authorId = 'book-author-input';
 
 function revokePreview() {
   if (coverPreviewUrl.value && coverPreviewUrl.value.startsWith('blob:')) {
@@ -70,6 +73,12 @@ function resetForm() {
   coverBlob.value = null;
   coverPreviewUrl.value = null;
   coverError.value = null;
+  metadataQuery.value = '';
+  metadataLoading.value = false;
+  metadataError.value = null;
+  metadataResults.value = [];
+  metadataOpen.value = false;
+  formError.value = null;
   if (fileInput.value) fileInput.value.value = '';
 }
 
@@ -95,6 +104,7 @@ function fillFromBook(book: Book) {
   metadataError.value = null;
   metadataResults.value = [];
   metadataOpen.value = false;
+  formError.value = null;
   if (fileInput.value) fileInput.value.value = '';
 }
 
@@ -228,13 +238,19 @@ async function searchMetadata() {
 function onSubmit() {
   const title = form.title.trim();
   const author = form.author.trim();
+  formError.value = null;
   if (!title || !author) return;
+  const isbn = normalizeIsbn(form.isbn.trim());
+  if (isbn && !isValidIsbn(isbn)) {
+    formError.value = 'Проверьте ISBN: контрольная сумма не совпадает (ожидается ISBN-10 или ISBN-13).';
+    return;
+  }
 
   emit('submit', {
+    isbn: isbn || undefined,
     title,
     author,
     status: form.status,
-    isbn: form.isbn.trim() || undefined,
     publisher: form.publisher.trim() || undefined,
     year: parseNumber(form.year),
     pages: parseNumber(form.pages),
@@ -295,6 +311,9 @@ function onBackdropClick(event: MouseEvent) {
             </button>
           </div>
           <p v-if="metadataError" class="field-hint" role="status">{{ metadataError }}</p>
+          <p v-if="formError || library.error" class="error-banner" role="alert">
+            {{ formError || library.error }}
+          </p>
 
           <div v-if="metadataOpen && metadataResults.length > 0" class="metadata-results">
             <p class="details-block-title">Результаты внешнего поиска (Open Library)</p>
@@ -348,17 +367,17 @@ function onBackdropClick(event: MouseEvent) {
             </div>
 
             <label class="field">
-              <span class="field-label" :for="titleId">Название *</span>
-              <input :id="titleId" v-model="form.title" class="input" required maxlength="200" />
+              <span class="field-label">Название *</span>
+              <input id="book-title-input" v-model="form.title" class="input" required maxlength="200" />
             </label>
 
             <label class="field">
-              <span class="field-label" :for="authorId">Автор *</span>
-              <input :id="authorId" v-model="form.author" class="input" required maxlength="160" />
+              <span class="field-label">Автор *</span>
+              <input id="book-author-input" v-model="form.author" class="input" required maxlength="160" />
             </label>
 
             <label class="field">
-              <span class="field-label" for="book-status">Статус</span>
+              <span class="field-label">Статус</span>
               <select id="book-status" v-model="form.status" class="input">
                 <option v-for="status in BOOK_STATUSES" :key="status" :value="status">
                   {{ BOOK_STATUS_LABELS[status] }}
@@ -367,42 +386,42 @@ function onBackdropClick(event: MouseEvent) {
             </label>
 
             <label class="field">
-              <span class="field-label" for="book-series">Серия</span>
+              <span class="field-label">Серия</span>
               <input id="book-series" v-model="form.series" class="input" maxlength="160" />
             </label>
 
             <label class="field">
-              <span class="field-label" for="book-isbn">ISBN</span>
-              <input id="book-isbn" v-model="form.isbn" class="input" maxlength="32" />
+              <span class="field-label">ISBN (10 или 13 цифр)</span>
+              <input id="book-isbn" v-model="form.isbn" class="input" maxlength="32" inputmode="numeric" />
             </label>
 
             <label class="field">
-              <span class="field-label" for="book-publisher">Издательство</span>
+              <span class="field-label">Издательство</span>
               <input id="book-publisher" v-model="form.publisher" class="input" maxlength="120" />
             </label>
 
             <label class="field">
-              <span class="field-label" for="book-year">Год</span>
+              <span class="field-label">Год</span>
               <input id="book-year" v-model="form.year" class="input" inputmode="numeric" />
             </label>
 
             <label class="field">
-              <span class="field-label" for="book-pages">Страниц</span>
+              <span class="field-label">Страниц</span>
               <input id="book-pages" v-model="form.pages" class="input" inputmode="numeric" />
             </label>
 
             <label class="field field-full">
-              <span class="field-label" for="book-genres">Жанры (через запятую)</span>
+              <span class="field-label">Жанры (через запятую)</span>
               <input id="book-genres" v-model="form.genres" class="input" placeholder="фэнтези, романтика" />
             </label>
 
             <label class="field field-full">
-              <span class="field-label" for="book-tags">Теги (через запятую)</span>
+              <span class="field-label">Теги (через запятую)</span>
               <input id="book-tags" v-model="form.tags" class="input" placeholder="уютное, любимое" />
             </label>
 
             <label class="field field-full">
-              <span class="field-label" for="book-notes">Заметка</span>
+              <span class="field-label">Заметка</span>
               <textarea id="book-notes" v-model="form.notes" class="input textarea" rows="3" maxlength="2000" />
             </label>
           </div>

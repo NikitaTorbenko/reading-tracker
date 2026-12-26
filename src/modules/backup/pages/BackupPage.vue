@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { ref } from 'vue';
 import { Download, ShieldAlert, Upload } from 'lucide-vue-next';
 import {
   createBackupZip,
@@ -16,10 +16,6 @@ const error = ref<string | null>(null);
 const selectedFile = ref<File | null>(null);
 const preview = ref<BackupPreview | null>(null);
 const strategy = ref<ImportStrategy>('skip_conflicts');
-
-onMounted(() => {
-  if ('serviceWorker' in navigator) void navigator.serviceWorker.ready;
-});
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`;

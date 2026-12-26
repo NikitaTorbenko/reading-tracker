@@ -66,7 +66,7 @@ export async function createBackupZip(): Promise<Blob> {
       const copy: Record<string, unknown> = { ...(row as Record<string, unknown>) };
       for (const [key, value] of Object.entries(copy)) {
         if (!isBlobField(key, value)) continue;
-        const path = `media/${fileSafeName(table.name)}/${fileSafeName(String(copy.id))}/${fileSafeName(key)}`;
+        const path = `media/${fileSafeName(table.name)}/${fileSafeName(String(primaryKeyValue(table, copy)))}/${fileSafeName(key)}`;
         files[path] = await blobToUint8(value);
         mediaTypes[path] = value.type || 'application/octet-stream';
         copy[key] = { __mediaRef: path };
@@ -119,7 +119,7 @@ function validateManifest(raw: unknown): BackupManifest {
       `Архив создан более новой версией приложения (схема ${m.schemaVersion}, текущая ${DB_SCHEMA_VERSION}). Обновите приложение.`,
     );
   }
-  if (!m.checksums || typeof m.checksums !== 'object') {
+  if (!m.checksums || typeof m.checksums !== 'object' || typeof m.checksums['database.json'] !== 'string') {
     throw new Error('В манифесте отсутствуют контрольные суммы.');
   }
   return m as BackupManifest;

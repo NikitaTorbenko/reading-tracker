@@ -22,7 +22,7 @@ export type JournalEntryInput = Omit<
 export interface JournalQuote extends Timestamped, SoftDeletable {
   id: EntityId;
   bookId: EntityId;
-  entryId: EntityId;
+  entryId: EntityId | null;
   text: string;
   page?: number | null;
   isSpoiler: boolean;

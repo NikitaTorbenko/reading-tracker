@@ -24,6 +24,8 @@ const roomStyle = computed(() => {
     background = `linear-gradient(180deg, ${room.wallColor} 0%, ${room.wallAccentColor} 100%)`;
   } else if (room.wallpaper === 'stripes') {
     background = `repeating-linear-gradient(90deg, ${room.wallColor} 0px, ${room.wallColor} 46px, ${room.wallAccentColor} 46px, ${room.wallAccentColor} 48px)`;
+  } else if (room.wallpaper === 'texture') {
+    background = `radial-gradient(rgba(90, 65, 40, 0.07) 1px, transparent 1px), linear-gradient(180deg, ${room.wallColor} 0%, ${room.wallAccentColor} 100%)`;
   }
   return {
     width: `${room.width}px`,
@@ -52,19 +54,38 @@ function isSelected(ref: SelectionRef): boolean {
   return bookshelf.selection.some((s) => s.type === ref.type && s.id === ref.id);
 }
 
+const sortedPlacements = computed(() =>
+  [...(snapshot.value?.placements ?? [])].sort(
+    (a, b) => a.stackOrder - b.stackOrder || a.zIndex - b.zIndex,
+  ),
+);
+
 function shelfStyle(shelf: Shelf) {
+  const thickness = Math.max(1, shelf.thickness);
+  const depth = Math.max(0, shelf.depth);
+  const gap = Math.max(0, shelf.gap);
+  const background =
+    shelf.material === 'glass'
+      ? `linear-gradient(180deg, rgba(255,255,255,0.6), ${shelf.color})`
+      : shelf.material === 'metal'
+        ? `linear-gradient(180deg, color-mix(in srgb, ${shelf.color} 65%, white), ${shelf.color})`
+        : shelf.material === 'stone'
+          ? `radial-gradient(rgba(0,0,0,0.08) 1px, transparent 1px), linear-gradient(180deg, color-mix(in srgb, ${shelf.color} 85%, white), ${shelf.color})`
+          : `repeating-linear-gradient(0deg, transparent 0 ${Math.max(4, gap || 8)}px, rgba(60, 40, 20, 0.05) ${Math.max(4, gap || 8)}px ${Math.max(5, gap || 8) + 1}px), ${shelf.color}`;
+
   return {
     left: `${shelf.x}px`,
     top: `${shelf.y}px`,
     width: `${shelf.width}px`,
     height: `${shelf.height}px`,
     zIndex: String(shelf.zIndex),
-    background:
-      shelf.material === 'glass'
-        ? `linear-gradient(180deg, rgba(255,255,255,0.6), ${shelf.color})`
-        : shelf.material === 'metal'
-          ? `linear-gradient(180deg, color-mix(in srgb, ${shelf.color} 65%, white), ${shelf.color})`
-          : shelf.color,
+    background,
+    backgroundSize: shelf.material === 'stone' ? '12px 12px, auto' : 'auto',
+    borderBottomWidth:
+      shelf.orientation === 'vertical' ? undefined : `${Math.min(thickness, 24)}px`,
+    borderRightWidth:
+      shelf.orientation === 'vertical' ? `${Math.min(thickness, 24)}px` : undefined,
+    boxShadow: `0 ${Math.round(2 + depth / 8)}px ${Math.round(4 + depth / 3)}px rgba(50, 35, 20, ${depth > 0 ? 0.24 : 0.12})`,
     borderRadius:
       shelf.shape === 'curved'
         ? '14px 14px 4px 4px'
@@ -360,6 +381,7 @@ onBeforeUnmount(() => {
             selected: isSelected({ type: 'shelf', id: shelf.id }),
             'drop-target': dragOverShelfId === shelf.id,
             'with-supports': shelf.supports,
+            vertical: shelf.orientation === 'vertical',
           }"
           :style="shelfStyle(shelf)"
           @pointerdown="startElementDrag($event, { type: 'shelf', id: shelf.id })"
@@ -376,7 +398,10 @@ onBeforeUnmount(() => {
           v-for="item in snapshot.items"
           :key="item.id"
           class="canvas-decor"
-          :class="{ selected: isSelected({ type: 'item', id: item.id }) }"
+          :class="{
+            selected: isSelected({ type: 'item', id: item.id }),
+            animated: item.animated,
+          }"
           :style="itemStyle(item)"
           :draggable="false"
           @pointerdown="startElementDrag($event, { type: 'item', id: item.id })"
@@ -392,7 +417,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-          v-for="placement in snapshot.placements"
+          v-for="placement in sortedPlacements"
           :key="placement.id"
           class="canvas-book"
           :class="{

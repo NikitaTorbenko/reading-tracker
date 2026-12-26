@@ -931,7 +931,7 @@ select.input {
     display: none;
   }
   .main-wrap {
-    padding-bottom: 84px;
+    padding-bottom: 96px;
   }
   .topbar {
     padding: 20px 20px 4px;
@@ -958,33 +958,36 @@ select.input {
     left: 0;
     right: 0;
     bottom: 0;
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 2px;
+    display: flex;
+    gap: 4px;
     padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
-    background: rgba(255, 253, 249, 0.96);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    background: color-mix(in srgb, var(--color-bg) 96%, transparent);
     border-top: 1px solid var(--color-border);
     backdrop-filter: blur(10px);
     z-index: 50;
   }
+  .mobile-nav::-webkit-scrollbar {
+    display: none;
+  }
   .mobile-nav-link {
     display: flex;
+    flex: 0 0 auto;
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    padding: 8px 2px;
+    min-width: 68px;
+    padding: 8px 6px;
     border-radius: 10px;
     text-decoration: none;
     color: var(--color-text-soft);
     font-size: 10px;
     font-weight: 600;
-    min-width: 0;
   }
   .mobile-nav-link span {
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 100%;
   }
   .mobile-nav-link.active {
     color: var(--color-accent);
@@ -1759,6 +1762,21 @@ select.input {
   gap: 6px;
   flex-wrap: wrap;
 }
+.spoiler-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--color-border);
+  background: var(--color-bg-elevated);
+}
+.spoiler-warning {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
 
 @media (max-width: 560px) {
   .tab-content {
@@ -2066,6 +2084,19 @@ select.input {
 }
 .shelf-support-left { left: 20px; }
 .shelf-support-right { right: 20px; }
+.canvas-shelf.vertical {
+  flex-direction: column;
+}
+.canvas-shelf.vertical .shelf-support {
+  bottom: auto;
+  left: -14px;
+  width: 14px;
+  height: 8px;
+}
+.canvas-shelf.vertical .shelf-support-right {
+  left: auto;
+  right: -14px;
+}
 
 .canvas-decor {
   position: absolute;
@@ -2943,9 +2974,19 @@ select.input {
 :root[data-palette="custom"] {
   --color-bg: var(--custom-color-bg, #faf7f2);
   --color-surface: var(--custom-color-surface, #ffffff);
-  --color-accent: var(--custom-color-accent, #a86d4f);
+  --color-bg-elevated: color-mix(in srgb, var(--color-surface) 92%, var(--color-bg));
+  --color-bg-muted: color-mix(in srgb, var(--color-bg) 85%, var(--color-surface));
+  --color-surface-hover: color-mix(in srgb, var(--color-surface) 92%, var(--color-accent));
+  --color-border: color-mix(in srgb, var(--custom-color-heading, #2f2a26) 16%, var(--color-bg));
+  --color-border-strong: color-mix(in srgb, var(--custom-color-heading, #2f2a26) 30%, var(--color-bg));
   --color-heading: var(--custom-color-heading, #2f2a26);
-  --color-accent-soft: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  --color-text: color-mix(in srgb, var(--custom-color-heading, #2f2a26) 82%, var(--color-bg));
+  --color-text-muted: color-mix(in srgb, var(--custom-color-heading, #2f2a26) 62%, var(--color-bg));
+  --color-text-soft: color-mix(in srgb, var(--custom-color-heading, #2f2a26) 48%, var(--color-bg));
+  --color-accent: var(--custom-color-accent, #a86d4f);
+  --color-accent-hover: color-mix(in srgb, var(--color-accent) 85%, black);
+  --color-accent-soft: color-mix(in srgb, var(--color-accent) 16%, var(--color-bg));
+  --color-accent-contrast: color-mix(in srgb, var(--color-surface) 96%, white);
 }
 
 :root[data-structure="minimal"] {
@@ -2965,6 +3006,13 @@ select.input {
   --radius-md: 14px;
   --radius-lg: 22px;
 }
+:root[data-structure="custom"] {
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --shadow-sm: 0 0 0 1px var(--color-border);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.09);
+}
 
 :root[data-typography="minimal"] {
   --font-sans: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
@@ -2977,6 +3025,10 @@ select.input {
 :root[data-typography="cozy"] {
   --font-sans: 'Avenir Next', 'Nunito', 'Segoe UI', 'Trebuchet MS', sans-serif;
   --font-serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+}
+:root[data-typography="custom"] {
+  --font-sans: 'Trebuchet MS', 'Segoe UI', Arial, sans-serif;
+  --font-serif: Georgia, 'Times New Roman', serif;
 }
 
 html[data-decor="cozy"] body {
@@ -2996,6 +3048,12 @@ html[data-texture="linen"] body {
   background-image:
     repeating-linear-gradient(90deg, rgba(120, 95, 70, 0.04) 0 1px, transparent 1px 4px),
     repeating-linear-gradient(0deg, rgba(120, 95, 70, 0.04) 0 1px, transparent 1px 4px);
+}
+html[data-texture="paper"] body {
+  background-image:
+    radial-gradient(rgba(120, 95, 70, 0.05) 0.5px, transparent 0.5px),
+    repeating-linear-gradient(115deg, transparent 0 6px, rgba(120, 95, 70, 0.025) 6px 7px);
+  background-size: 9px 9px, 28px 28px;
 }
 html[data-texture="stars"] body {
   background-image:

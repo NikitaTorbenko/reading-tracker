@@ -154,9 +154,9 @@ async function submitQuote() {
     if (editingQuoteId.value) {
       await journal.updateQuote(props.bookId, editingQuoteId.value, payload);
     } else {
-      await journal.addQuote(props.bookId, payload);
-      if (payload.isSpoiler) {
-        revealedQuotes.value = toggleRevealed(revealedQuotes.value, 'new');
+      const created = await journal.addQuote(props.bookId, payload);
+      if (created.isSpoiler) {
+        revealedQuotes.value = toggleRevealed(revealedQuotes.value, created.id);
       }
     }
     quoteDialogOpen.value = false;
@@ -206,10 +206,12 @@ function onCharacterImageChange(event: Event) {
   if (!file) return;
   if (!file.type.startsWith('image/')) {
     characterError.value = 'Выберите файл изображения.';
+    input.value = '';
     return;
   }
   if (file.size > 5 * 1024 * 1024) {
     characterError.value = 'Изображение слишком большое (максимум 5 МБ).';
+    input.value = '';
     return;
   }
   revokeCharacterPreview();

@@ -13,8 +13,10 @@ const selectedDeviceId = ref('');
 const error = ref<string | null>(null);
 const scanning = ref(false);
 let controls: IScannerControls | null = null;
+let startToken = 0;
 
 function stop() {
+  startToken += 1;
   controls?.stop();
   controls = null;
   scanning.value = false;
@@ -22,6 +24,7 @@ function stop() {
 
 async function start() {
   stop();
+  const token = startToken;
   error.value = null;
   if (!navigator.mediaDevices?.getUserMedia) {
     error.value = 'Камера недоступна в этом браузере или без защищённого соединения (HTTPS).';
@@ -31,10 +34,11 @@ async function start() {
   scanning.value = true;
   try {
     const reader = new BrowserMultiFormatReader();
-    controls = await reader.decodeFromVideoDevice(
+    const nextControls = await reader.decodeFromVideoDevice(
       selectedDeviceId.value || undefined,
       videoRef.value,
       (result) => {
+        if (token !== startToken) return;
         if (!result) return;
         const text = normalizeIsbn(result.getText());
         if (!isValidIsbn(text)) return;
@@ -43,8 +47,15 @@ async function start() {
         emit('close');
       },
     );
+    if (token !== startToken) {
+      // Dialog closed or camera changed while the stream was starting: release it immediately.
+      nextControls.stop();
+      return;
+    }
+    controls = nextControls;
     devices.value = await BrowserMultiFormatReader.listVideoInputDevices();
   } catch (err) {
+    if (token !== startToken) return;
     scanning.value = false;
     error.value =
       err instanceof Error

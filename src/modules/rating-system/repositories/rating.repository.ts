@@ -1,5 +1,6 @@
 ﻿import { db } from '../../database/db';
 import { createId } from '../../../shared/utils/id';
+import { clampRating } from '../utils/rating';
 import type {
   BookCriterionRating,
   RatingCriterion,
@@ -32,18 +33,31 @@ export const ratingCriteriaRepository = {
   },
 
   async update(id: string, patch: Partial<RatingCriterionInput>): Promise<RatingCriterion | undefined> {
-    const existing = await db.ratingCriteria.get(id);
-    if (!existing || existing.deletedAt) return undefined;
-    const updated: RatingCriterion = {
-      ...existing,
-      ...patch,
-      id: existing.id,
-      createdAt: existing.createdAt,
-      updatedAt: nowIso(),
-      deletedAt: existing.deletedAt ?? null,
-    };
-    await db.ratingCriteria.put(updated);
-    return updated;
+    return db.transaction('rw', [db.ratingCriteria, db.criterionRatings], async () => {
+      const existing = await db.ratingCriteria.get(id);
+      if (!existing || existing.deletedAt) return undefined;
+      const updated: RatingCriterion = {
+        ...existing,
+        ...patch,
+        id: existing.id,
+        createdAt: existing.createdAt,
+        updatedAt: nowIso(),
+        deletedAt: existing.deletedAt ?? null,
+      };
+      await db.ratingCriteria.put(updated);
+      // Clamp existing ratings when the range shrinks or shifts; never leave out-of-range values.
+      if (updated.min !== existing.min || updated.max !== existing.max) {
+        const ratings = await db.criterionRatings.where('criterionId').equals(id).toArray();
+        for (const rating of ratings) {
+          if (rating.deletedAt) continue;
+          const clamped = clampRating(rating.value, updated);
+          if (clamped !== rating.value) {
+            await db.criterionRatings.put({ ...rating, value: clamped, updatedAt: nowIso() });
+          }
+        }
+      }
+      return updated;
+    });
   },
 
   async softDelete(id: string): Promise<void> {

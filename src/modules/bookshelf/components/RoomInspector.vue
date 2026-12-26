@@ -28,17 +28,17 @@ function num(value: string | number | null | undefined, fallback = 0): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function patchShelf(patch: Record<string, unknown>) {
+function patchShelf(patch: Record<string, unknown>, coalesce = false) {
   if (!shelf.value) return;
-  bookshelf.updateShelf(shelf.value.id, patch);
+  bookshelf.updateShelf(shelf.value.id, patch, coalesce);
 }
-function patchItem(patch: Record<string, unknown>) {
+function patchItem(patch: Record<string, unknown>, coalesce = false) {
   if (!item.value) return;
-  bookshelf.updateItem(item.value.id, patch);
+  bookshelf.updateItem(item.value.id, patch, coalesce);
 }
-function patchPlacement(patch: Record<string, unknown>) {
+function patchPlacement(patch: Record<string, unknown>, coalesce = false) {
   if (!placement.value) return;
-  bookshelf.updatePlacement(placement.value.id, patch);
+  bookshelf.updatePlacement(placement.value.id, patch, coalesce);
 }
 
 function onDecorImageChange(event: Event) {
@@ -121,7 +121,7 @@ function onDecorImageChange(event: Event) {
         </label>
         <label class="field">
           <span class="field-label">Цвет</span>
-          <input class="input color-input" type="color" :value="shelf.color" @input="patchShelf({ color: ($event.target as HTMLInputElement).value })" />
+          <input class="input color-input" type="color" :value="shelf.color" @input="patchShelf({ color: ($event.target as HTMLInputElement).value }, true)" />
         </label>
         <label class="checkbox-field">
           <input type="checkbox" :checked="shelf.supports" @change="patchShelf({ supports: ($event.target as HTMLInputElement).checked })" />
@@ -179,7 +179,7 @@ function onDecorImageChange(event: Event) {
           </label>
           <label class="field">
             <span class="field-label">Цвет</span>
-            <input class="input color-input" type="color" :value="item.color" @input="patchItem({ color: ($event.target as HTMLInputElement).value })" />
+            <input class="input color-input" type="color" :value="item.color" @input="patchItem({ color: ($event.target as HTMLInputElement).value }, true)" />
           </label>
         </div>
         <label class="checkbox-field">
@@ -278,11 +278,11 @@ function onDecorImageChange(event: Event) {
           </label>
           <label class="field">
             <span class="field-label">Основной цвет стены</span>
-            <input class="input color-input" type="color" :value="snapshot.room.wallColor" @input="bookshelf.updateRoom({ wallColor: ($event.target as HTMLInputElement).value })" />
+            <input class="input color-input" type="color" :value="snapshot.room.wallColor" @input="bookshelf.updateRoom({ wallColor: ($event.target as HTMLInputElement).value }, true)" />
           </label>
           <label class="field">
             <span class="field-label">Дополнительный цвет</span>
-            <input class="input color-input" type="color" :value="snapshot.room.wallAccentColor" @input="bookshelf.updateRoom({ wallAccentColor: ($event.target as HTMLInputElement).value })" />
+            <input class="input color-input" type="color" :value="snapshot.room.wallAccentColor" @input="bookshelf.updateRoom({ wallAccentColor: ($event.target as HTMLInputElement).value }, true)" />
           </label>
         </div>
         <label class="field">
@@ -296,7 +296,7 @@ function onDecorImageChange(event: Event) {
         </label>
         <label class="field">
           <span class="field-label">Освещение ({{ snapshot.room.lighting }}%)</span>
-          <input type="range" min="0" max="100" :value="snapshot.room.lighting" @input="bookshelf.updateRoom({ lighting: num(($event.target as HTMLInputElement).value) })" />
+          <input type="range" min="0" max="100" :value="snapshot.room.lighting" @input="bookshelf.updateRoom({ lighting: num(($event.target as HTMLInputElement).value) }, true)" />
         </label>
         <label class="field">
           <span class="field-label">Шаг сетки</span>

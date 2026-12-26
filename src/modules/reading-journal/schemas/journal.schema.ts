@@ -1,8 +1,10 @@
 ﻿import { z } from 'zod';
+import { parseDateKey } from '../../../shared/utils/date';
 
 const dateStringSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Формат даты: ГГГГ-ММ-ДД')
+  .refine((value) => parseDateKey(value) !== null, 'Указана несуществующая дата')
   .nullable();
 
 export const journalEntryInputSchema = z.object({

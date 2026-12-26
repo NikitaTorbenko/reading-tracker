@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isValidIsbn, normalizeIsbn } from '../utils/isbn';
+import { reportExternalNetworkResult } from '../../../shared/composables/useNetworkStatus';
 
 export interface BookMetadata {
   source: 'openlibrary';
@@ -52,11 +53,42 @@ function yearFromDate(raw: string | undefined): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+function limitText(value: string | undefined, max: number): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  return trimmed.length > max ? trimmed.slice(0, max).trim() : trimmed;
+}
+
+/** Keeps external metadata within the library's schema limits so saving never fails silently. */
+export function truncateMetadata(raw: BookMetadata): BookMetadata {
+  return {
+    ...raw,
+    title: limitText(raw.title, 200) ?? 'Без названия',
+    author: limitText(raw.author, 160) ?? 'Неизвестный автор',
+    isbn: limitText(raw.isbn, 32),
+    publisher: limitText(raw.publisher, 120),
+    genres: raw.genres
+      .map((item) => limitText(item, 60))
+      .filter((item): item is string => Boolean(item))
+      .slice(0, 6),
+  };
+}
+
 async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    reportExternalNetworkResult(true);
+    return response;
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof DOMException) {
+      reportExternalNetworkResult(false);
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }
@@ -75,7 +107,7 @@ export const metadataService = {
     const parsed = editionSchema.safeParse(await response.json());
     if (!parsed.success) return null;
     const data = parsed.data;
-    return {
+    return truncateMetadata({
       source: 'openlibrary',
       title: data.title,
       author: data.authors?.[0]?.name ?? 'Неизвестный автор',
@@ -87,7 +119,7 @@ export const metadataService = {
       coverUrl: data.covers?.[0]
         ? coverUrlFromId(data.covers[0])
         : coverUrlFromIsbn(isbn),
-    };
+    });
   },
 
   async search(query: string, limit = 10): Promise<BookMetadata[]> {
@@ -106,7 +138,7 @@ export const metadataService = {
     if (!parsed.success) return [];
     return parsed.data.docs.map((doc) => {
       const docIsbn = doc.isbn?.find((v) => isValidIsbn(v));
-      return {
+      return truncateMetadata({
         source: 'openlibrary' as const,
         title: doc.title,
         author: doc.author_name?.[0] ?? 'Неизвестный автор',
@@ -116,7 +148,7 @@ export const metadataService = {
         pages: doc.number_of_pages_median,
         genres: (doc.subject ?? []).slice(0, 6),
         coverUrl: coverUrlFromId(doc.cover_i),
-      };
+      });
     });
   },
 

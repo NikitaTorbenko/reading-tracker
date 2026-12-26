@@ -30,25 +30,42 @@ const themeLabels: Record<ColorTheme, string> = {
   dark: 'Dark',
 };
 
+/** Store records the error in appearance.error; swallow here to avoid unhandled rejections. */
+async function run(action: () => Promise<unknown>) {
+  try {
+    await action();
+  } catch {
+    // Error is already displayed via appearance.error.
+  }
+}
+
 function setPart(part: AppearancePart, value: string) {
-  void appearance.applyPatch({ [part]: value } as Partial<typeof appearance.config>);
+  void run(() => appearance.applyPatch({ [part]: value } as Partial<typeof appearance.config>));
 }
 
 function setCustomColor(key: keyof typeof appearance.config.customColors, value: string) {
-  void appearance.applyPatch({
-    customColors: { ...appearance.config.customColors, [key]: value },
-  });
+  void run(() =>
+    appearance.applyPatch({
+      customColors: { ...appearance.config.customColors, [key]: value },
+    }),
+  );
 }
 
 async function savePreset() {
   const name = newPresetName.value.trim();
   if (!name) return;
-  await appearance.savePreset(name);
-  newPresetName.value = '';
+  await run(() => appearance.savePreset(name));
+  if (!appearance.error) newPresetName.value = '';
 }
 
 async function applySelectedPreset() {
-  if (selectedPresetId.value) await appearance.applyPreset(selectedPresetId.value);
+  if (selectedPresetId.value) await run(() => appearance.applyPreset(selectedPresetId.value));
+}
+
+async function removeSelectedPreset() {
+  if (!selectedPresetId.value) return;
+  await run(() => appearance.removePreset(selectedPresetId.value));
+  if (!appearance.error) selectedPresetId.value = '';
 }
 </script>
 
@@ -77,7 +94,7 @@ async function applySelectedPreset() {
           class="btn"
           :class="config.theme === theme ? 'btn-primary' : 'btn-secondary'"
           :aria-pressed="config.theme === theme"
-          @click="appearance.applyPatch({ theme })"
+          @click="run(() => appearance.applyPatch({ theme }))"
         >
           {{ themeLabels[theme] }}
         </button>
@@ -93,7 +110,7 @@ async function applySelectedPreset() {
           type="button"
           class="btn btn-secondary"
           :class="{ 'btn-active': config.structure === style && config.palette === style && config.typography === style && config.decor === style }"
-          @click="appearance.applyStylePreset(style as BaseStyle)"
+          @click="run(() => appearance.applyStylePreset(style as BaseStyle))"
         >
           {{ BASE_STYLE_LABELS[style] }}
         </button>
@@ -142,7 +159,7 @@ async function applySelectedPreset() {
         <select
           class="input"
           :value="config.customTexture"
-          @change="appearance.applyPatch({ customTexture: ($event.target as HTMLSelectElement).value as typeof config.customTexture })"
+          @change="run(() => appearance.applyPatch({ customTexture: ($event.target as HTMLSelectElement).value as typeof config.customTexture }))"
         >
           <option v-for="texture in DECOR_TEXTURES" :key="texture" :value="texture">
             {{ DECOR_TEXTURE_LABELS[texture] }}
@@ -181,7 +198,7 @@ async function applySelectedPreset() {
             type="button"
             class="btn btn-ghost btn-danger"
             :disabled="!selectedPresetId"
-            @click="appearance.removePreset(selectedPresetId); selectedPresetId = ''"
+            @click="removeSelectedPreset"
           >
             <Trash2 :size="15" /> Удалить
           </button>

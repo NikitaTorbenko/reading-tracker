@@ -26,6 +26,17 @@ export function shiftDateKey(key: string, days: number): string {
   return toDateKey(date);
 }
 
+/** Shifts months/years while clamping the day to the target month length. */
+export function shiftCalendarKey(key: string, months: number): string {
+  const date = parseDateKey(key) ?? new Date();
+  const desiredDay = date.getDate();
+  date.setDate(1);
+  date.setMonth(date.getMonth() + months);
+  const daysInMonth = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  date.setDate(Math.min(desiredDay, daysInMonth));
+  return toDateKey(date);
+}
+
 export function eachDateKey(from: string, to: string): string[] {
   const result: string[] = [];
   let current = from;

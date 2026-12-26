@@ -6,6 +6,11 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** Monotonic sortOrder avoids collisions with soft-deleted rows that keep their old values. */
+function nextSortOrder(rows: Array<{ sortOrder: number }>): number {
+  return rows.reduce((max, row) => Math.max(max, row.sortOrder), -1) + 1;
+}
+
 export const tierListRepository = {
   async listLists(): Promise<TierList[]> {
     return (await db.tierLists.orderBy('sortOrder').toArray()).filter((r) => !r.deletedAt);
@@ -13,12 +18,12 @@ export const tierListRepository = {
 
   async createList(name: string, description?: string): Promise<TierList> {
     const ts = nowIso();
-    const existing = await tierListRepository.listLists();
+    const existing = await db.tierLists.toArray();
     const row: TierList = {
       id: createId(),
       name,
       description,
-      sortOrder: existing.length,
+      sortOrder: nextSortOrder(existing),
       createdAt: ts,
       updatedAt: ts,
       deletedAt: null,
@@ -58,13 +63,13 @@ export const tierListRepository = {
 
   async addRank(tierListId: string, label: string, color: string): Promise<TierRank> {
     const ts = nowIso();
-    const ranks = await tierListRepository.listRanks(tierListId);
+    const ranks = await db.tierRanks.where('tierListId').equals(tierListId).toArray();
     const row: TierRank = {
       id: createId(),
       tierListId,
       label,
       color,
-      sortOrder: ranks.length,
+      sortOrder: nextSortOrder(ranks),
       createdAt: ts,
       updatedAt: ts,
       deletedAt: null,
@@ -113,13 +118,13 @@ export const tierListRepository = {
       await db.tierEntries.put(updated);
       return updated;
     }
-    const entries = await tierListRepository.listEntries(tierListId);
+    const entries = await db.tierEntries.where('tierListId').equals(tierListId).toArray();
     const row: TierEntry = {
       id: createId(),
       tierListId,
       rankId,
       bookId,
-      sortOrder: entries.length,
+      sortOrder: nextSortOrder(entries),
       createdAt: ts,
       updatedAt: ts,
       deletedAt: null,

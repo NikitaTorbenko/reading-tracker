@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import { NotebookPen } from 'lucide-vue-next';
 import { useLibraryStore } from '../../library/stores/library.store';
@@ -25,6 +25,16 @@ const entries = computed(() =>
 const booksWithoutEntry = computed(() =>
   library.books.filter((book) => !journal.getBookState(book.id).entry),
 );
+
+const revealedSpoilers = ref<Set<string>>(new Set());
+
+function revealSpoilers(entryId: string) {
+  revealedSpoilers.value = new Set([...revealedSpoilers.value, entryId]);
+}
+
+function canShowText(item: { entry: { id: string; spoilerWarningNotes: boolean } }): boolean {
+  return !item.entry.spoilerWarningNotes || revealedSpoilers.value.has(item.entry.id);
+}
 
 function snippet(text: string): string {
   const clean = text.trim();
@@ -69,12 +79,20 @@ function snippet(text: string): string {
           </span>
         </div>
 
-        <p v-if="snippet(item.entry.impressions)" class="journal-entry-text">
-          {{ snippet(item.entry.impressions) }}
-        </p>
-        <p v-else-if="snippet(item.entry.notes)" class="journal-entry-text">
-          {{ snippet(item.entry.notes) }}
-        </p>
+        <template v-if="canShowText(item)">
+          <p v-if="snippet(item.entry.impressions)" class="journal-entry-text">
+            {{ snippet(item.entry.impressions) }}
+          </p>
+          <p v-else-if="snippet(item.entry.notes)" class="journal-entry-text">
+            {{ snippet(item.entry.notes) }}
+          </p>
+        </template>
+        <div v-else class="spoiler-gate">
+          <p class="spoiler-warning">Текст записи помечен как содержащий спойлеры.</p>
+          <button type="button" class="btn btn-ghost btn-sm" @click="revealSpoilers(item.entry.id)">
+            Показать несмотря на спойлеры
+          </button>
+        </div>
 
         <div class="journal-entry-meta">
           <span v-if="item.entry.pros.length" class="meta-pill">Плюсы: {{ item.entry.pros.length }}</span>

@@ -119,6 +119,16 @@ async function saveTemplate() {
   templateDialogOpen.value = false;
 }
 
+async function changeRoom(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  try {
+    await bookshelf.selectRoom(select.value || null);
+  } catch {
+    // selectRoom records the save error; keep the active room and restore the selector.
+    select.value = bookshelf.activeRoomId ?? '';
+  }
+}
+
 async function applySelectedTemplate() {
   if (!selectedTemplateId.value) return;
   const ok = window.confirm('Применить шаблон к текущей комнате? Текущие полки и декор будут заменены (можно отменить).');
@@ -136,7 +146,7 @@ async function applySelectedTemplate() {
           <select
             class="input room-select"
             :value="bookshelf.activeRoomId ?? ''"
-            @change="bookshelf.selectRoom(($event.target as HTMLSelectElement).value || null)"
+            @change="changeRoom"
           >
             <option v-if="bookshelf.rooms.length === 0" value="">Нет комнат</option>
             <option v-for="room in bookshelf.rooms" :key="room.id" :value="room.id">{{ room.name }}</option>

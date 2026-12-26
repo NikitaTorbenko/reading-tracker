@@ -12,6 +12,7 @@ import {
   formatRuMonth,
   monthGridKeys,
   parseDateKey,
+  shiftCalendarKey,
   shiftDateKey,
   startOfWeekKey,
   toDateKey,
@@ -87,21 +88,15 @@ function coverSrc(book: Book | undefined): string | null {
 }
 
 function step(direction: number) {
-  const date = parseDateKey(anchor.value) ?? new Date();
-  const desiredDay = date.getDate();
-  if (view.value === 'month' || view.value === 'year') {
-    // Avoid day overflow when moving from Jan 31 to February, or Feb 29 to a non-leap year.
-    date.setDate(1);
-    if (view.value === 'month') date.setMonth(date.getMonth() + direction);
-    else date.setFullYear(date.getFullYear() + direction);
-    const daysInMonth = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-    date.setDate(Math.min(desiredDay, daysInMonth));
+  if (view.value === 'month') {
+    anchorDate.value = shiftCalendarKey(anchorDate.value, direction);
+  } else if (view.value === 'year') {
+    anchorDate.value = shiftCalendarKey(anchorDate.value, direction * 12);
   } else if (view.value === 'week') {
-    date.setDate(date.getDate() + direction * 7);
+    anchorDate.value = shiftDateKey(anchorDate.value, direction * 7);
   } else {
     return;
   }
-  anchorDate.value = toDateKey(date);
   selectedDate.value = anchorDate.value;
 }
 
