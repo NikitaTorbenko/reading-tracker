@@ -67,6 +67,14 @@ async function removeSelectedPreset() {
   await run(() => appearance.removePreset(selectedPresetId.value));
   if (!appearance.error) selectedPresetId.value = '';
 }
+
+async function onBackgroundFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  await run(() => appearance.uploadBackground(file));
+  input.value = '';
+}
 </script>
 
 <template>
@@ -166,6 +174,41 @@ async function removeSelectedPreset() {
           </option>
         </select>
       </label>
+    </div>
+
+    <div class="appearance-block">
+      <p class="details-block-title">Пользовательский фон</p>
+      <p class="palette-hint">
+        Изображение сохраняется локально в IndexedDB, доступно офлайн и попадает в резервную копию (до 8 МБ).
+      </p>
+      <div class="appearance-background-controls">
+        <label class="field">
+          <span class="field-label">Загрузить изображение</span>
+          <input
+            type="file"
+            accept="image/*"
+            class="input"
+            @change="onBackgroundFile"
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">Прозрачность фона: {{ Math.round(config.customBackgroundOpacity * 100) }}%</span>
+          <input
+            type="range"
+            min="0.05"
+            max="0.6"
+            step="0.05"
+            :value="config.customBackgroundOpacity"
+            @input="run(() => appearance.applyPatch({ customBackgroundOpacity: Number(($event.target as HTMLInputElement).value) }))"
+          />
+        </label>
+      </div>
+      <div v-if="appearance.backgroundUrl" class="appearance-background-preview">
+        <img :src="appearance.backgroundUrl" alt="Текущий фон оформления" />
+        <button type="button" class="btn btn-ghost btn-danger" @click="run(() => appearance.clearBackground())">
+          <Trash2 :size="15" /> Убрать фон
+        </button>
+      </div>
     </div>
 
     <div class="appearance-block">

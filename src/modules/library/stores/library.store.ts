@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { bookInputSchema } from '../schemas/book.schema';
 import { booksRepository } from '../repositories/books.repository';
+import { useCollectionsStore } from './collections.store';
 import type { Book, BookInput, BookStatus } from '../types/book';
 import {
   facetOptions,
@@ -21,6 +22,7 @@ interface LibraryState {
   tagFilter: string;
   seriesFilter: string;
   publisherFilter: string;
+  collectionFilter: string;
   sortBy: LibrarySortKey;
 }
 
@@ -37,11 +39,20 @@ export const useLibraryStore = defineStore('library', {
     tagFilter: '',
     seriesFilter: '',
     publisherFilter: '',
+    collectionFilter: '',
     sortBy: 'updated_desc',
   }),
 
   getters: {
     filteredBooks(state): Book[] {
+      const collections = useCollectionsStore();
+      const collectionBookIds = state.collectionFilter
+        ? new Set(
+            collections.activeEntries
+              .filter((entry) => entry.collectionId === state.collectionFilter)
+              .map((entry) => entry.bookId),
+          )
+        : null;
       return filterAndSortBooks(state.books, {
         query: state.searchQuery,
         status: state.statusFilter,
@@ -50,6 +61,7 @@ export const useLibraryStore = defineStore('library', {
         tag: state.tagFilter,
         series: state.seriesFilter,
         publisher: state.publisherFilter,
+        collectionBookIds,
         sort: state.sortBy,
       });
     },
@@ -78,7 +90,8 @@ export const useLibraryStore = defineStore('library', {
           state.genreFilter ||
           state.tagFilter ||
           state.seriesFilter ||
-          state.publisherFilter,
+          state.publisherFilter ||
+          state.collectionFilter,
       );
     },
 
@@ -165,6 +178,13 @@ export const useLibraryStore = defineStore('library', {
       try {
         await booksRepository.softDelete(id);
         this.books = this.books.filter((book) => book.id !== id);
+        const collections = useCollectionsStore();
+        const ts = new Date().toISOString();
+        collections.entries = collections.entries.map((entry) =>
+          entry.bookId === id && !entry.deletedAt
+            ? { ...entry, deletedAt: ts, updatedAt: ts }
+            : entry,
+        );
       } catch (error) {
         this.error =
           error instanceof Error ? error.message : 'Не удалось удалить книгу.';
@@ -201,6 +221,10 @@ export const useLibraryStore = defineStore('library', {
       this.publisherFilter = value;
     },
 
+    setCollectionFilter(value: string) {
+      this.collectionFilter = value;
+    },
+
     setSortBy(value: LibrarySortKey) {
       this.sortBy = value;
     },
@@ -213,6 +237,7 @@ export const useLibraryStore = defineStore('library', {
       this.tagFilter = '';
       this.seriesFilter = '';
       this.publisherFilter = '';
+      this.collectionFilter = '';
     },
   },
 });

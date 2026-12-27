@@ -3,6 +3,7 @@ import { createId } from '../../../shared/utils/id';
 import {
   DEFAULT_APPEARANCE,
   type AppearanceConfig,
+  type AppearanceMedia,
   type AppearancePreset,
 } from '../types/customization';
 import { appearanceConfigSchema } from '../schemas/appearance.schema';
@@ -18,9 +19,11 @@ export const appearanceRepository = {
     const row = await db.meta.get(CONFIG_KEY);
     if (!row) return { ...DEFAULT_APPEARANCE, customColors: { ...DEFAULT_APPEARANCE.customColors } };
     try {
+      const parsed = JSON.parse(row.value) as Partial<AppearanceConfig>;
       const candidate = {
         ...DEFAULT_APPEARANCE,
-        ...(JSON.parse(row.value) as Partial<AppearanceConfig>),
+        ...parsed,
+        customColors: { ...DEFAULT_APPEARANCE.customColors, ...(parsed.customColors ?? {}) },
       };
       return appearanceConfigSchema.parse(candidate);
     } catch (error) {
@@ -58,5 +61,32 @@ export const appearanceRepository = {
     if (!existing || existing.deletedAt) return;
     const ts = nowIso();
     await db.appearancePresets.put({ ...existing, deletedAt: ts, updatedAt: ts });
+  },
+
+  async getBackground(id: string): Promise<Blob | null> {
+    const row = await db.appearanceMedia.get(id);
+    if (!row || row.deletedAt) return null;
+    return row.backgroundBlob;
+  },
+
+  async saveBackground(blob: Blob): Promise<AppearanceMedia> {
+    const ts = nowIso();
+    const row: AppearanceMedia = {
+      id: createId(),
+      kind: 'background',
+      backgroundBlob: blob,
+      createdAt: ts,
+      updatedAt: ts,
+      deletedAt: null,
+    };
+    await db.appearanceMedia.add(row);
+    return row;
+  },
+
+  async softDeleteBackground(id: string): Promise<void> {
+    const existing = await db.appearanceMedia.get(id);
+    if (!existing || existing.deletedAt) return;
+    const ts = nowIso();
+    await db.appearanceMedia.put({ ...existing, deletedAt: ts, updatedAt: ts });
   },
 };

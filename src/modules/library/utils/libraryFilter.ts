@@ -28,6 +28,8 @@ export interface LibraryFilters {
   tag: string;
   series: string;
   publisher: string;
+  /** When set, only books belonging to this collection are returned. */
+  collectionBookIds?: Set<string> | null;
   sort: LibrarySortKey;
 }
 
@@ -61,6 +63,7 @@ export function filterAndSortBooks(books: Book[], filters: LibraryFilters): Book
     if (filters.tag && !book.tags.includes(filters.tag)) return false;
     if (filters.series && book.series !== filters.series) return false;
     if (filters.publisher && book.publisher !== filters.publisher) return false;
+    if (filters.collectionBookIds && !filters.collectionBookIds.has(book.id)) return false;
     if (!query) return true;
 
     const haystack = [

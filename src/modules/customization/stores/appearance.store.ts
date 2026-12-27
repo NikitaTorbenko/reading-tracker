@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { appearanceRepository } from '../repositories/appearance.repository';
 import {
   DEFAULT_APPEARANCE,
+  MAX_BACKGROUND_BYTES,
   type AppearanceConfig,
   type AppearancePreset,
 } from '../types/customization';
@@ -9,11 +10,13 @@ import {
 interface AppearanceState {
   config: AppearanceConfig;
   presets: AppearancePreset[];
+  backgroundId: string | null;
+  backgroundUrl: string | null;
   isLoading: boolean;
   error: string | null;
 }
 
-function applyToDom(config: AppearanceConfig) {
+function applyToDom(config: AppearanceConfig, backgroundUrl: string | null) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.dataset.theme = config.theme;
@@ -22,6 +25,9 @@ function applyToDom(config: AppearanceConfig) {
   root.dataset.typography = config.typography;
   root.dataset.decor = config.decor;
   root.dataset.texture = config.decor === 'custom' ? config.customTexture : 'auto';
+  root.dataset.background = backgroundUrl ? 'custom' : 'auto';
+  root.style.setProperty('--custom-background-url', backgroundUrl ? `url("${backgroundUrl}")` : 'none');
+  root.style.setProperty('--custom-background-opacity', String(config.customBackgroundOpacity));
 
   root.style.removeProperty('--custom-color-bg');
   root.style.removeProperty('--custom-color-surface');
@@ -52,11 +58,38 @@ export const useAppearanceStore = defineStore('appearance', {
   state: (): AppearanceState => ({
     config: { ...DEFAULT_APPEARANCE, customColors: { ...DEFAULT_APPEARANCE.customColors } },
     presets: [],
+    backgroundId: null,
+    backgroundUrl: null,
     isLoading: false,
     error: null,
   }),
 
   actions: {
+    setBackgroundUrl(url: string | null) {
+      const previous = this.backgroundUrl;
+      this.backgroundUrl = url;
+      if (previous && typeof URL !== 'undefined') URL.revokeObjectURL(previous);
+    },
+
+    async syncBackground(config: AppearanceConfig) {
+      const id = config.customBackgroundId;
+      if (!id) {
+        this.backgroundId = null;
+        this.setBackgroundUrl(null);
+        return;
+      }
+      if (this.backgroundId === id && this.backgroundUrl) return;
+      const blob = await appearanceRepository.getBackground(id);
+      if (!blob) {
+        this.backgroundId = null;
+        this.setBackgroundUrl(null);
+        this.error = 'Изображение пользовательского фона не найдено в базе. Загрузите его заново.';
+        return;
+      }
+      this.backgroundId = id;
+      this.setBackgroundUrl(typeof URL !== 'undefined' ? URL.createObjectURL(blob) : null);
+    },
+
     async load() {
       this.isLoading = true;
       this.error = null;
@@ -65,9 +98,10 @@ export const useAppearanceStore = defineStore('appearance', {
           appearanceRepository.getConfig(),
           appearanceRepository.listPresets(),
         ]);
+        await this.syncBackground(config);
         this.config = config;
         this.presets = presets;
-        applyToDom(config);
+        applyToDom(config, this.backgroundUrl);
       } catch (error) {
         this.error =
           error instanceof Error ? error.message : 'Не удалось загрузить оформление.';
@@ -87,13 +121,47 @@ export const useAppearanceStore = defineStore('appearance', {
       this.error = null;
       try {
         await appearanceRepository.saveConfig(next);
+        await this.syncBackground(next);
         this.config = next;
-        applyToDom(next);
+        applyToDom(next, this.backgroundUrl);
       } catch (error) {
         this.error = error instanceof Error ? error.message : 'Не удалось сохранить оформление.';
         console.error('[appearance] saveConfig failed', error);
         throw error;
       }
+    },
+
+    async uploadBackground(file: File) {
+      if (!file.type.startsWith('image/')) {
+        this.error = 'Выберите файл изображения (PNG, JPEG, WebP или GIF).';
+        return;
+      }
+      if (file.size > MAX_BACKGROUND_BYTES) {
+        this.error = 'Изображение фона слишком большое (максимум 8 МБ).';
+        return;
+      }
+      this.error = null;
+      try {
+        const row = await appearanceRepository.saveBackground(file);
+        try {
+          await this.applyPatch({ customBackgroundId: row.id });
+        } catch (error) {
+          try {
+            await appearanceRepository.softDeleteBackground(row.id);
+          } catch {
+            // Preserve the primary save error.
+          }
+          throw error;
+        }
+      } catch (error) {
+        this.error = error instanceof Error ? error.message : 'Не удалось сохранить фон.';
+        console.error('[appearance] uploadBackground failed', error);
+        throw error;
+      }
+    },
+
+    async clearBackground() {
+      await this.applyPatch({ customBackgroundId: null });
     },
 
     async applyStylePreset(style: AppearanceConfig['palette']) {

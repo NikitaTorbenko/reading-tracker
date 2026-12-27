@@ -45,12 +45,69 @@ function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
-function isBlobField(key: string, value: unknown): value is Blob {
-  return key.endsWith('Blob') && value instanceof Blob;
-}
-
 function fileSafeName(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+/** Recursively replaces Blob values (including nested room-template decor) with media references. */
+async function encodeBlobs(
+  value: unknown,
+  segments: string[],
+  files: Record<string, Uint8Array>,
+  mediaTypes: Record<string, string>,
+): Promise<unknown> {
+  if (value instanceof Blob) {
+    const path = `media/${segments.map(fileSafeName).join('/')}`;
+    files[path] = await blobToUint8(value);
+    mediaTypes[path] = value.type || 'application/octet-stream';
+    return { __mediaRef: path };
+  }
+  if (Array.isArray(value)) {
+    return Promise.all(
+      value.map((item, index) => encodeBlobs(item, [...segments, String(index)], files, mediaTypes)),
+    );
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      out[key] = await encodeBlobs(item, [...segments, key], files, mediaTypes);
+    }
+    return out;
+  }
+  return value;
+}
+
+function* mediaRefs(value: unknown): Generator<string> {
+  if (Array.isArray(value)) {
+    for (const item of value) yield* mediaRefs(item);
+    return;
+  }
+  if (value && typeof value === 'object') {
+    if ('__mediaRef' in value) {
+      const ref = (value as { __mediaRef: unknown }).__mediaRef;
+      yield typeof ref === 'string' ? ref : '';
+      return;
+    }
+    for (const item of Object.values(value)) yield* mediaRefs(item);
+  }
+}
+
+/** Recursively restores `{ __mediaRef }` markers into Blob values. */
+export function restoreMediaRefs(value: unknown, media: Map<string, Blob>): unknown {
+  if (Array.isArray(value)) return value.map((item) => restoreMediaRefs(item, media));
+  if (value && typeof value === 'object') {
+    if ('__mediaRef' in value) {
+      const ref = (value as { __mediaRef: unknown }).__mediaRef;
+      if (typeof ref !== 'string') throw new Error('Некорректная ссылка на медиафайл.');
+      const blob = media.get(ref);
+      if (!blob) throw new Error(`В архиве отсутствует медиафайл для ссылки «${ref}».`);
+      return blob;
+    }
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, restoreMediaRefs(item, media)]),
+    );
+  }
+  return value;
 }
 
 /** Exports the entire IndexedDB database, including media blobs, into a ZIP archive. */
@@ -63,15 +120,10 @@ export async function createBackupZip(): Promise<Blob> {
     const rows = await table.toArray();
     dump[table.name] = [];
     for (const row of rows) {
-      const copy: Record<string, unknown> = { ...(row as Record<string, unknown>) };
-      for (const [key, value] of Object.entries(copy)) {
-        if (!isBlobField(key, value)) continue;
-        const path = `media/${fileSafeName(table.name)}/${fileSafeName(String(primaryKeyValue(table, copy)))}/${fileSafeName(key)}`;
-        files[path] = await blobToUint8(value);
-        mediaTypes[path] = value.type || 'application/octet-stream';
-        copy[key] = { __mediaRef: path };
-      }
-      dump[table.name].push(copy);
+      const pk = String(primaryKeyValue(table, row as Record<string, unknown>));
+      dump[table.name].push(
+        (await encodeBlobs(row, [table.name, pk], files, mediaTypes)) as Record<string, unknown>,
+      );
     }
   }
 
@@ -207,11 +259,9 @@ async function prepareImport(file: File): Promise<PreparedImport> {
 
   for (const rows of Object.values(dump)) {
     for (const row of rows) {
-      for (const [field, value] of Object.entries(row)) {
-        if (!value || typeof value !== 'object' || !('__mediaRef' in value)) continue;
-        const ref = (value as { __mediaRef: unknown }).__mediaRef;
-        if (typeof ref !== 'string' || !media.has(ref)) {
-          throw new Error(`В архиве отсутствует медиафайл для поля «${field}» (${String(ref)}).`);
+      for (const ref of mediaRefs(row)) {
+        if (!media.has(ref)) {
+          throw new Error(`В архиве отсутствует медиафайл для ссылки «${ref}».`);
         }
       }
     }
@@ -275,13 +325,7 @@ export async function importBackupZip(
           skipped += 1;
           continue;
         }
-        const restored: Record<string, unknown> = { ...row };
-        for (const [field, value] of Object.entries(restored)) {
-          if (value && typeof value === 'object' && '__mediaRef' in value) {
-            const ref = (value as { __mediaRef: string }).__mediaRef;
-            restored[field] = media.get(ref);
-          }
-        }
+        const restored = restoreMediaRefs(row, media) as Record<string, unknown>;
         await tx.table(table.name).put(restored);
         existingKeys.add(key);
         imported += 1;

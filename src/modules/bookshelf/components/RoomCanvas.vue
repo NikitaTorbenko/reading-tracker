@@ -313,10 +313,32 @@ function onWheel(event: WheelEvent) {
   bookshelf.setZoom(bookshelf.zoom + (event.deltaY < 0 ? 0.1 : -0.1));
 }
 
+function elementLabel(ref: SelectionRef): string {
+  if (!snapshot.value) return '';
+  if (ref.type === 'shelf') {
+    return `Полка: ${snapshot.value.shelves.find((s) => s.id === ref.id)?.name ?? 'без названия'}`;
+  }
+  if (ref.type === 'item') {
+    const item = snapshot.value.items.find((i) => i.id === ref.id);
+    return `Декор: ${item?.label ?? item?.kind ?? 'элемент'}`;
+  }
+  const placement = snapshot.value.placements.find((p) => p.id === ref.id);
+  return `Книга: ${bookById(placement?.bookId ?? '')?.title ?? 'не найдена'}`;
+}
+
+function selectOnKey(event: KeyboardEvent, ref: SelectionRef) {
+  if (bookshelf.previewMode) return;
+  event.preventDefault();
+  bookshelf.select(ref, event.ctrlKey || event.metaKey);
+}
+
 function onKeyDown(event: KeyboardEvent) {
   if (bookshelf.previewMode) return;
-  const tag = (event.target as HTMLElement | null)?.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  // Keyboard shortcuts must never act behind an open modal dialog.
+  if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+  const targetEl = event.target as HTMLElement | null;
+  const tag = targetEl?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable) return;
 
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
     event.preventDefault();
@@ -326,6 +348,8 @@ function onKeyDown(event: KeyboardEvent) {
     event.preventDefault();
     bookshelf.duplicateSelection();
   } else if (event.key === 'Delete' || event.key === 'Backspace') {
+    // Only delete when focus is in the canvas or on the page body, not on toolbar controls.
+    if (targetEl !== document.body && !viewportRef.value?.contains(targetEl)) return;
     event.preventDefault();
     bookshelf.removeSelection();
   } else if (event.key === 'Escape') {
@@ -384,10 +408,16 @@ onBeforeUnmount(() => {
             vertical: shelf.orientation === 'vertical',
           }"
           :style="shelfStyle(shelf)"
+          :tabindex="bookshelf.previewMode ? -1 : 0"
+          :role="bookshelf.previewMode ? undefined : 'button'"
+          :aria-label="elementLabel({ type: 'shelf', id: shelf.id })"
+          :aria-pressed="bookshelf.previewMode ? undefined : isSelected({ type: 'shelf', id: shelf.id })"
           @pointerdown="startElementDrag($event, { type: 'shelf', id: shelf.id })"
           @dragover="onShelfDragOver($event, shelf.id)"
           @drop="onShelfDrop($event, shelf)"
           @click.stop="bookshelf.select({ type: 'shelf', id: shelf.id }, $event.ctrlKey || $event.metaKey)"
+          @keydown.enter="selectOnKey($event, { type: 'shelf', id: shelf.id })"
+          @keydown.space="selectOnKey($event, { type: 'shelf', id: shelf.id })"
         >
           <span class="shelf-name">{{ shelf.name }}</span>
           <span v-if="shelf.supports" class="shelf-support shelf-support-left"></span>
@@ -404,8 +434,14 @@ onBeforeUnmount(() => {
           }"
           :style="itemStyle(item)"
           :draggable="false"
+          :tabindex="bookshelf.previewMode ? -1 : 0"
+          :role="bookshelf.previewMode ? undefined : 'button'"
+          :aria-label="elementLabel({ type: 'item', id: item.id })"
+          :aria-pressed="bookshelf.previewMode ? undefined : isSelected({ type: 'item', id: item.id })"
           @pointerdown="startElementDrag($event, { type: 'item', id: item.id })"
           @click.stop="bookshelf.select({ type: 'item', id: item.id }, $event.ctrlKey || $event.metaKey)"
+          @keydown.enter="selectOnKey($event, { type: 'item', id: item.id })"
+          @keydown.space="selectOnKey($event, { type: 'item', id: item.id })"
         >
           <img
             v-if="item.kind === 'image' && getUrl(item.imageBlob)"
@@ -426,8 +462,14 @@ onBeforeUnmount(() => {
             horizontal: placement.orientation === 'horizontal',
           }"
           :style="placementStyle(placement)"
+          :tabindex="bookshelf.previewMode ? -1 : 0"
+          :role="bookshelf.previewMode ? undefined : 'button'"
+          :aria-label="elementLabel({ type: 'placement', id: placement.id })"
+          :aria-pressed="bookshelf.previewMode ? undefined : isSelected({ type: 'placement', id: placement.id })"
           @pointerdown="startElementDrag($event, { type: 'placement', id: placement.id })"
           @click.stop="bookshelf.select({ type: 'placement', id: placement.id }, $event.ctrlKey || $event.metaKey)"
+          @keydown.enter="selectOnKey($event, { type: 'placement', id: placement.id })"
+          @keydown.space="selectOnKey($event, { type: 'placement', id: placement.id })"
         >
           <template v-if="placement.displayMode === 'cover' && coverSrc(placement)">
             <img :src="coverSrc(placement)!" :alt="bookById(placement.bookId)?.title ?? 'Книга'" loading="lazy" />

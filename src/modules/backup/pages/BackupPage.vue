@@ -16,6 +16,11 @@ const error = ref<string | null>(null);
 const selectedFile = ref<File | null>(null);
 const preview = ref<BackupPreview | null>(null);
 const strategy = ref<ImportStrategy>('skip_conflicts');
+const importCompleted = ref(false);
+
+function reloadApp() {
+  window.location.reload();
+}
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`;
@@ -50,6 +55,7 @@ async function chooseFile(event: Event) {
   const file = input.files?.[0] ?? null;
   selectedFile.value = file;
   preview.value = null;
+  importCompleted.value = false;
   status.value = null;
   error.value = null;
   if (!file) return;
@@ -76,7 +82,8 @@ async function performImport() {
   error.value = null;
   try {
     const result = await importBackupZip(selectedFile.value, strategy.value, preview.value ?? undefined);
-    status.value = `Импорт завершён: добавлено ${result.imported}, пропущено ${result.skipped}.`;
+    status.value = `Импорт завершён: добавлено ${result.imported}, пропущено ${result.skipped}. Обновите приложение, чтобы отобразить восстановленные данные.`;
+    importCompleted.value = true;
     preview.value = null;
     selectedFile.value = null;
     if (fileInput.value) fileInput.value.value = '';
@@ -107,6 +114,11 @@ async function performImport() {
 
     <p v-if="status" class="success-banner" role="status">{{ status }}</p>
     <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
+    <div v-if="importCompleted" class="backup-reload">
+      <button type="button" class="btn btn-primary" @click="reloadApp">
+        Обновить приложение
+      </button>
+    </div>
 
     <div class="backup-grid">
       <div class="backup-block">

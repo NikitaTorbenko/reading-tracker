@@ -31,6 +31,7 @@ const newTemplateName = ref('');
 const newTemplateDescription = ref('');
 const selectedTemplateId = ref('');
 const templateDialogRef = ref<HTMLElement | null>(null);
+const templateError = ref<string | null>(null);
 
 useDialogA11y(templateDialogOpen, templateDialogRef, () => { templateDialogOpen.value = false; });
 
@@ -117,10 +118,15 @@ async function removeRoom() {
 async function saveTemplate() {
   const name = newTemplateName.value.trim();
   if (!name) return;
-  await bookshelf.saveTemplate(name, newTemplateDescription.value.trim() || undefined);
-  newTemplateName.value = '';
-  newTemplateDescription.value = '';
-  templateDialogOpen.value = false;
+  templateError.value = null;
+  try {
+    await bookshelf.saveTemplate(name, newTemplateDescription.value.trim() || undefined);
+    newTemplateName.value = '';
+    newTemplateDescription.value = '';
+    templateDialogOpen.value = false;
+  } catch (error) {
+    templateError.value = error instanceof Error ? error.message : 'Не удалось сохранить шаблон.';
+  }
 }
 
 async function changeRoom(event: Event) {
@@ -137,7 +143,24 @@ async function applySelectedTemplate() {
   if (!selectedTemplateId.value) return;
   const ok = window.confirm('Применить шаблон к текущей комнате? Текущие полки и декор будут заменены (можно отменить).');
   if (!ok) return;
-  await bookshelf.applyTemplate(selectedTemplateId.value);
+  templateError.value = null;
+  try {
+    await bookshelf.applyTemplate(selectedTemplateId.value);
+    templateDialogOpen.value = false;
+  } catch (error) {
+    templateError.value = error instanceof Error ? error.message : 'Не удалось применить шаблон.';
+  }
+}
+
+async function removeSelectedTemplate() {
+  if (!selectedTemplateId.value) return;
+  templateError.value = null;
+  try {
+    await bookshelf.deleteTemplate(selectedTemplateId.value);
+    selectedTemplateId.value = '';
+  } catch (error) {
+    templateError.value = error instanceof Error ? error.message : 'Не удалось удалить шаблон.';
+  }
 }
 </script>
 
@@ -339,13 +362,14 @@ async function applySelectedTemplate() {
                   type="button"
                   class="btn btn-ghost btn-danger"
                   :disabled="!selectedTemplateId"
-                  @click="bookshelf.deleteTemplate(selectedTemplateId); selectedTemplateId = ''"
+                  @click="removeSelectedTemplate"
                 >
                   Удалить шаблон
                 </button>
               </div>
             </div>
             <p v-else class="criteria-empty">Сохранённых шаблонов пока нет.</p>
+            <p v-if="templateError" class="error-banner" role="alert">{{ templateError }}</p>
           </div>
         </div>
       </div>

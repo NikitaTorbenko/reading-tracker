@@ -1,11 +1,13 @@
 ﻿<script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter, RouterLink } from 'vue-router';
-import { ArrowLeft, Heart, Pencil, Trash2 } from 'lucide-vue-next';
+import { ArrowLeft, Heart, Layers, Pencil, Trash2 } from 'lucide-vue-next';
 import { useLibraryStore } from '../stores/library.store';
+import { useCollectionsStore } from '../stores/collections.store';
 import { useRatingStore } from '../../rating-system/stores/rating.store';
 import { useJournalStore } from '../../reading-journal/stores/journal.store';
 import BookFormDialog from '../components/BookFormDialog.vue';
+import BookCollectionsDialog from '../components/BookCollectionsDialog.vue';
 import BookRatingsPanel from '../../rating-system/components/BookRatingsPanel.vue';
 import BookJournalPanel from '../../reading-journal/components/BookJournalPanel.vue';
 import { BOOK_STATUS_LABELS, BOOK_STATUSES, type BookInput, type BookStatus } from '../types/book';
@@ -29,12 +31,18 @@ function tabPanelId(id: BookTab): string {
 const route = useRoute();
 const router = useRouter();
 const library = useLibraryStore();
+const collections = useCollectionsStore();
 const rating = useRatingStore();
 const journal = useJournalStore();
 const { getUrl } = useObjectUrl();
 
 const activeTab = ref<BookTab>('overview');
 const dialogOpen = ref(false);
+const collectionsDialogOpen = ref(false);
+
+onMounted(() => {
+  if (collections.collections.length === 0 && !collections.isLoading) void collections.load();
+});
 
 const bookId = computed(() => String(route.params.id ?? ''));
 const book = computed(() => library.getBookById(bookId.value));
@@ -173,6 +181,10 @@ function formatDate(iso: string): string {
           </div>
 
           <div class="book-actions details-actions">
+            <button type="button" class="btn btn-ghost" @click="collectionsDialogOpen = true">
+              <Layers :size="16" aria-hidden="true" />
+              <span>Коллекции</span>
+            </button>
             <button type="button" class="btn btn-secondary" @click="dialogOpen = true">
               <Pencil :size="16" aria-hidden="true" />
               <span>Редактировать</span>
@@ -277,6 +289,11 @@ function formatDate(iso: string): string {
       :book="book ?? null"
       @close="dialogOpen = false"
       @submit="handleSubmit"
+    />
+    <BookCollectionsDialog
+      :open="collectionsDialogOpen"
+      :book="book ?? null"
+      @close="collectionsDialogOpen = false"
     />
   </div>
 </template>

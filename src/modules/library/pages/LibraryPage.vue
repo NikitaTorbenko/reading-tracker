@@ -1,18 +1,38 @@
 ﻿<script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
-import { BookPlus, Heart, Pencil, Search, Trash2 } from 'lucide-vue-next';
+import { BookPlus, Heart, Layers, Pencil, Search, Trash2 } from 'lucide-vue-next';
 import { useLibraryStore } from '../stores/library.store';
+import { useCollectionsStore } from '../stores/collections.store';
 import BookFormDialog from '../components/BookFormDialog.vue';
+import CollectionsPanel from '../components/CollectionsPanel.vue';
+import BookCollectionsDialog from '../components/BookCollectionsDialog.vue';
 import { BOOK_STATUS_LABELS, BOOK_STATUSES, type Book, type BookInput, type BookStatus } from '../types/book';
 import { LIBRARY_SORT_KEYS, LIBRARY_SORT_LABELS, type LibrarySortKey } from '../utils/libraryFilter';
 import { useObjectUrl } from '../../../shared/composables/useObjectUrl';
 
 const library = useLibraryStore();
+const collections = useCollectionsStore();
 const { getUrl } = useObjectUrl();
 
 const dialogOpen = ref(false);
 const editingBook = ref<Book | null>(null);
+const collectionsDialogOpen = ref(false);
+const collectionsBook = ref<Book | null>(null);
+
+onMounted(() => {
+  if (collections.collections.length === 0 && !collections.isLoading) void collections.load();
+});
+
+function openBookCollections(book: Book) {
+  collectionsBook.value = book;
+  collectionsDialogOpen.value = true;
+}
+
+function closeBookCollections() {
+  collectionsDialogOpen.value = false;
+  collectionsBook.value = null;
+}
 
 const statusOptions = computed(() => [
   { value: 'all' as const, label: 'Все' },
@@ -177,6 +197,8 @@ function statusLabel(status: BookStatus): string {
       </div>
     </section>
 
+    <CollectionsPanel />
+
     <p v-if="library.error" class="error-banner" role="status">
       {{ library.error }}
     </p>
@@ -264,6 +286,10 @@ function statusLabel(status: BookStatus): string {
           <p v-if="book.notes" class="book-notes">{{ book.notes }}</p>
 
           <div class="book-actions">
+            <button type="button" class="btn btn-ghost" @click="openBookCollections(book)">
+              <Layers :size="16" aria-hidden="true" />
+              <span>Коллекции</span>
+            </button>
             <button type="button" class="btn btn-ghost" @click="openEdit(book)">
               <Pencil :size="16" aria-hidden="true" />
               <span>Редактировать</span>
@@ -282,6 +308,11 @@ function statusLabel(status: BookStatus): string {
       :book="editingBook"
       @close="closeDialog"
       @submit="handleSubmit"
+    />
+    <BookCollectionsDialog
+      :open="collectionsDialogOpen"
+      :book="collectionsBook"
+      @close="closeBookCollections"
     />
   </div>
 </template>

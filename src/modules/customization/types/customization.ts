@@ -30,6 +30,9 @@ export interface CustomColors {
   heading: string;
 }
 
+/** Upper limit for a user-uploaded background image stored in IndexedDB. */
+export const MAX_BACKGROUND_BYTES = 8 * 1024 * 1024;
+
 export const DECOR_TEXTURES = ['none', 'paper', 'linen', 'stars'] as const;
 export type DecorTexture = (typeof DECOR_TEXTURES)[number];
 
@@ -48,12 +51,21 @@ export interface AppearanceConfig {
   decor: BaseStyle;
   customTexture: DecorTexture;
   customColors: CustomColors;
+  /** Reference to an appearanceMedia row holding a user-uploaded background Blob. */
+  customBackgroundId: EntityId | null;
+  customBackgroundOpacity: number;
 }
 
 export interface AppearancePreset extends Timestamped, SoftDeletable {
   id: EntityId;
   name: string;
   config: AppearanceConfig;
+}
+
+export interface AppearanceMedia extends Timestamped, SoftDeletable {
+  id: EntityId;
+  kind: 'background';
+  backgroundBlob: Blob;
 }
 
 export const DEFAULT_APPEARANCE: AppearanceConfig = {
@@ -69,4 +81,6 @@ export const DEFAULT_APPEARANCE: AppearanceConfig = {
     accent: '#a86d4f',
     heading: '#2f2a26',
   },
+  customBackgroundId: null,
+  customBackgroundOpacity: 0.25,
 };

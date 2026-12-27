@@ -50,20 +50,35 @@ export const booksRepository = {
   },
 
   async softDelete(id: string): Promise<void> {
-    const existing = await db.books.get(id);
-    if (!existing || existing.deletedAt) return;
-    await db.books.put({
-      ...existing,
-      deletedAt: nowIso(),
-      updatedAt: nowIso(),
+    await db.transaction('rw', [db.books, db.collectionEntries], async () => {
+      const existing = await db.books.get(id);
+      if (!existing || existing.deletedAt) return;
+      const ts = nowIso();
+      await db.books.put({
+        ...existing,
+        deletedAt: ts,
+        updatedAt: ts,
+      });
+      const entries = await db.collectionEntries.where('bookId').equals(id).toArray();
+      await db.collectionEntries.bulkPut(
+        entries
+          .filter((entry) => !entry.deletedAt)
+          .map((entry) => ({ ...entry, deletedAt: ts, updatedAt: ts })),
+      );
     });
   },
 
   async clearAll(): Promise<void> {
-    // Never physically erase user data; soft-delete active books instead.
+    // Never physically erase user data; soft-delete active books and their links instead.
     const ts = nowIso();
-    const rows = (await db.books.toArray()).filter((row) => !row.deletedAt);
-    if (rows.length === 0) return;
-    await db.books.bulkPut(rows.map((row) => ({ ...row, deletedAt: ts, updatedAt: ts })));
+    await db.transaction('rw', [db.books, db.collectionEntries], async () => {
+      const rows = (await db.books.toArray()).filter((row) => !row.deletedAt);
+      if (rows.length === 0) return;
+      await db.books.bulkPut(rows.map((row) => ({ ...row, deletedAt: ts, updatedAt: ts })));
+      const entries = (await db.collectionEntries.toArray()).filter((entry) => !entry.deletedAt);
+      await db.collectionEntries.bulkPut(
+        entries.map((entry) => ({ ...entry, deletedAt: ts, updatedAt: ts })),
+      );
+    });
   },
 };

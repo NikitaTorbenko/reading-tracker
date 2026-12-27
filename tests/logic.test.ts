@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { zipSync, strToU8 } from 'fflate';
 import { db, DB_SCHEMA_VERSION } from '../src/modules/database/db';
-import { inspectBackupZip, validateDatabase } from '../src/modules/backup/services/backup.service';
+import {
+  inspectBackupZip,
+  restoreMediaRefs,
+  validateDatabase,
+} from '../src/modules/backup/services/backup.service';
 import { isValidIsbn, normalizeIsbn } from '../src/modules/book-search/utils/isbn';
 import {
   eachDateKey,
@@ -27,6 +31,7 @@ import { appearanceConfigSchema } from '../src/modules/customization/schemas/app
 import { DEFAULT_APPEARANCE } from '../src/modules/customization/types/customization';
 import { truncateMetadata } from '../src/modules/book-search/services/metadata.service';
 import { facetOptions, filterAndSortBooks } from '../src/modules/library/utils/libraryFilter';
+import { collectionInputSchema } from '../src/modules/library/types/collection';
 
 const ts = '2026-01-01T00:00:00.000Z';
 
@@ -177,7 +182,7 @@ test('backup validation accepts meta rows keyed by `key` and rejects rows withou
     ]),
   );
   assert.equal(Object.keys(validateDatabase(allTables)).length, db.tables.length);
-  assert.equal(DB_SCHEMA_VERSION, 7);
+  assert.equal(DB_SCHEMA_VERSION, 9);
 });
 
 test('backup import rejects corrupt archives, checksums and future schema versions', async () => {
@@ -257,6 +262,53 @@ test('backup import rejects corrupt archives, checksums and future schema versio
       ),
     /отсутствует медиафайл/,
   );
+
+  const nestedMissingBytes = strToU8(
+    JSON.stringify({
+      roomTemplates: [
+        {
+          id: 't1',
+          snapshot: {
+            items: [
+              { imageBlob: { __mediaRef: 'media/roomTemplates/t1/snapshot/items/0/imageBlob' } },
+            ],
+          },
+        },
+      ],
+    }),
+  );
+  const nestedMissingManifest = {
+    ...goodManifest,
+    checksums: { 'database.json': await sha256(nestedMissingBytes) },
+  };
+  await assert.rejects(
+    () =>
+      inspectBackupZip(
+        zipFile({
+          'manifest.json': strToU8(JSON.stringify(nestedMissingManifest)),
+          'database.json': nestedMissingBytes,
+        }),
+      ),
+    /отсутствует медиафайл/,
+  );
+
+  // Nested media references inside room templates must be restored as Blobs, not lost.
+  const decorBlob = new Blob(['decor'], { type: 'image/png' });
+  const media = new Map([['media/roomTemplates/t1/snapshot/items/0/imageBlob', decorBlob]]);
+  const restored = restoreMediaRefs(
+    {
+      id: 't1',
+      snapshot: {
+        items: [{ id: 'i1', imageBlob: { __mediaRef: 'media/roomTemplates/t1/snapshot/items/0/imageBlob' } }],
+      },
+    },
+    media,
+  ) as { snapshot: { items: Array<{ imageBlob: unknown }> } };
+  assert.equal(restored.snapshot.items[0].imageBlob, decorBlob);
+  assert.throws(
+    () => restoreMediaRefs({ coverBlob: { __mediaRef: 'missing' } }, media),
+    /отсутствует медиафайл/,
+  );
 });
 
 test('rating normalization clamps values after criterion range changes', () => {
@@ -307,6 +359,15 @@ test('journal schema rejects impossible calendar dates', () => {
 
 test('appearance schema and external metadata truncation protect stored data', () => {
   assert.equal(appearanceConfigSchema.parse(DEFAULT_APPEARANCE).theme, 'light');
+  const legacyConfig: Record<string, unknown> = { ...DEFAULT_APPEARANCE };
+  delete legacyConfig.customBackgroundId;
+  delete legacyConfig.customBackgroundOpacity;
+  assert.equal(appearanceConfigSchema.parse(legacyConfig).customBackgroundId, null);
+  assert.equal(appearanceConfigSchema.parse(legacyConfig).customBackgroundOpacity, 0.25);
+  assert.throws(
+    () => appearanceConfigSchema.parse({ ...DEFAULT_APPEARANCE, customBackgroundOpacity: 0.99 }),
+    /too_big|<=0.6/,
+  );
   assert.throws(
     () => appearanceConfigSchema.parse({ ...DEFAULT_APPEARANCE, theme: 'neon' }),
     /Invalid option/,
@@ -353,4 +414,13 @@ test('library facets, filters and sorting keep expected books', () => {
   assert.deepEqual(filterAndSortBooks(books, { ...base, genre: 'Фэнтези' }).map((b) => b.id), ['a']);
   assert.deepEqual(filterAndSortBooks(books, { ...base, sort: 'year_desc' }).map((b) => b.id), ['a', 'b']);
   assert.deepEqual(filterAndSortBooks(books, { ...base, query: 'космос' }).map((b) => b.id), ['b']);
+  assert.deepEqual(
+    filterAndSortBooks(books, { ...base, collectionBookIds: new Set(['b']) }).map((b) => b.id),
+    ['b'],
+  );
+  assert.equal(collectionInputSchema.parse({ name: 'Любимое', sortOrder: 0 }).name, 'Любимое');
+  assert.throws(
+    () => collectionInputSchema.parse({ name: '', sortOrder: 0 }),
+    /Too small|>=1 characters/,
+  );
 });

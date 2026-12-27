@@ -22,6 +22,20 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* User-uploaded appearance background sits above the texture and below the app content. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--custom-background-url, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: var(--custom-background-opacity, 0.25);
+}
+
 img,
 svg {
   display: block;
@@ -82,6 +96,8 @@ textarea::placeholder {
 }
 
 #app {
+  position: relative;
+  z-index: 1;
   min-height: 100vh;
 }
 

@@ -575,6 +575,92 @@ select.input {
   min-width: 240px;
 }
 
+/* User collections */
+.collections-panel {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.collections-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.collections-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-heading);
+}
+.collections-panel-title h2 {
+  font-family: var(--font-serif);
+  font-size: 20px;
+}
+.collections-panel-hint {
+  font-size: 12px;
+  color: var(--color-text-soft);
+}
+.collection-list {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.collection-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-elevated);
+}
+.collection-item.active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.collection-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.collection-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+.collection-count {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.collection-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+.color-input {
+  padding: 2px;
+  height: 42px;
+}
+.collection-membership-row {
+  gap: 10px;
+  padding: 8px 0;
+}
+
 .error-banner {
   padding: 14px 16px;
   background: var(--color-danger-soft);
@@ -3104,6 +3190,29 @@ html[data-texture="stars"] body {
   flex: 1;
   min-width: 200px;
 }
+.appearance-background-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  align-items: end;
+}
+.appearance-background-controls input[type='range'] {
+  width: 100%;
+  accent-color: var(--color-accent);
+}
+.appearance-background-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.appearance-background-preview img {
+  width: 96px;
+  height: 64px;
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
 
 /* ===========================
    Metadata lookup & ISBN scanner
@@ -3210,6 +3319,10 @@ html[data-texture="stars"] body {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+.backup-reload {
+  display: flex;
+  justify-content: flex-end;
 }
 .backup-grid {
   display: grid;

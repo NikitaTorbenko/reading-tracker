@@ -167,7 +167,7 @@ export const useBookshelfStore = defineStore('bookshelf', {
         lighting: input.lighting ?? 70,
         shadows: input.shadows ?? true,
         gridSize: input.gridSize ?? 20,
-        sortOrder: this.rooms.length,
+        sortOrder: this.rooms.reduce((max, r) => Math.max(max, r.sortOrder), -1) + 1,
       });
       this.rooms = [...this.rooms, room];
       await this.selectRoom(room.id);
@@ -308,9 +308,10 @@ export const useBookshelfStore = defineStore('bookshelf', {
     addShelf(input: Partial<ShelfInput> = {}) {
       if (!this.snapshot) return null;
       this.snapshotBeforeChange();
+      const nextOrder = this.snapshot.shelves.reduce((max, s) => Math.max(max, s.sortOrder), -1) + 1;
       const shelf = createShelf(this.snapshot.room.id, {
         ...input,
-        sortOrder: this.snapshot.shelves.length,
+        sortOrder: nextOrder,
         zIndex: 2 + this.snapshot.shelves.length,
       });
       this.snapshot.shelves = [...this.snapshot.shelves, shelf];
@@ -353,66 +354,80 @@ export const useBookshelfStore = defineStore('bookshelf', {
       if (!this.snapshot || this.selection.length === 0) return;
       this.snapshotBeforeChange();
       const newSelection: SelectionRef[] = [];
+      const shelfCopies = new Map<string, Shelf>();
+      const coveredItemIds = new Set<string>();
+      const coveredPlacementIds = new Set<string>();
+
+      let nextShelfOrder =
+        this.snapshot.shelves.reduce((max, s) => Math.max(max, s.sortOrder), -1) + 1;
 
       for (const ref of this.selection) {
-        if (ref.type === 'shelf') {
-          const shelf = this.snapshot.shelves.find((s) => s.id === ref.id);
-          if (!shelf) continue;
-          const copy = createShelf(shelf.roomId, {
-            name: `${shelf.name} (копия)`,
-            x: shelf.x + 30,
-            y: shelf.y + 30,
-            width: shelf.width,
-            height: shelf.height,
-            depth: shelf.depth,
-            thickness: shelf.thickness,
-            gap: shelf.gap,
-            orientation: shelf.orientation,
-            shape: shelf.shape,
-            material: shelf.material,
-            color: shelf.color,
-            supports: shelf.supports,
-            edgeBevel: shelf.edgeBevel,
-            zIndex: shelf.zIndex,
-            sortOrder: this.snapshot.shelves.length,
+        if (ref.type !== 'shelf') continue;
+        const shelf = this.snapshot.shelves.find((s) => s.id === ref.id);
+        if (!shelf) continue;
+        const copy = createShelf(shelf.roomId, {
+          ...shelf,
+          name: `${shelf.name} (копия)`,
+          x: shelf.x + 30,
+          y: shelf.y + 30,
+          sortOrder: nextShelfOrder++,
+        });
+        shelfCopies.set(shelf.id, copy);
+        this.snapshot.shelves = [...this.snapshot.shelves, copy];
+        newSelection.push({ type: 'shelf', id: copy.id });
+      }
+
+      // When duplicating a shelf, also duplicate its decor and book placements (links to the same bookId).
+      if (shelfCopies.size > 0) {
+        const originalItems = [...this.snapshot.items];
+        const originalPlacements = [...this.snapshot.placements];
+        for (const item of originalItems) {
+          const shelfCopy = item.shelfId ? shelfCopies.get(item.shelfId) : undefined;
+          if (!shelfCopy) continue;
+          coveredItemIds.add(item.id);
+          const copy = createShelfItem(item.roomId, {
+            ...item,
+            shelfId: shelfCopy.id,
+            x: item.x + 30,
+            y: item.y + 30,
           });
-          this.snapshot.shelves = [...this.snapshot.shelves, copy];
-          newSelection.push({ type: 'shelf', id: copy.id });
-        } else if (ref.type === 'item') {
+          this.snapshot.items = [...this.snapshot.items, copy];
+        }
+        for (const placement of originalPlacements) {
+          const shelfCopy = placement.shelfId ? shelfCopies.get(placement.shelfId) : undefined;
+          if (!shelfCopy) continue;
+          coveredPlacementIds.add(placement.id);
+          const copy = createPlacement(placement.roomId, {
+            ...placement,
+            shelfId: shelfCopy.id,
+            x: placement.x + 30,
+            y: placement.y + 30,
+          });
+          this.snapshot.placements = [...this.snapshot.placements, copy];
+        }
+      }
+
+      for (const ref of this.selection) {
+        if (ref.type === 'shelf') continue;
+        if (ref.type === 'item') {
+          if (coveredItemIds.has(ref.id)) continue;
           const item = this.snapshot.items.find((i) => i.id === ref.id);
           if (!item) continue;
           const copy = createShelfItem(item.roomId, {
-            shelfId: item.shelfId ?? null,
-            kind: item.kind,
-            label: item.label,
-            color: item.color,
-            width: item.width,
-            height: item.height,
-            rotation: item.rotation,
-            opacity: item.opacity,
-            zIndex: item.zIndex,
-            imageBlob: item.imageBlob ?? null,
-            animated: item.animated,
+            ...item,
             x: item.x + 20,
             y: item.y + 20,
           });
           this.snapshot.items = [...this.snapshot.items, copy];
           newSelection.push({ type: 'item', id: copy.id });
         } else {
+          if (coveredPlacementIds.has(ref.id)) continue;
           const placement = this.snapshot.placements.find((p) => p.id === ref.id);
           if (!placement) continue;
           const copy = createPlacement(placement.roomId, {
-            bookId: placement.bookId,
-            shelfId: placement.shelfId,
+            ...placement,
             x: placement.x + 20,
             y: placement.y + 20,
-            width: placement.width,
-            height: placement.height,
-            rotation: placement.rotation,
-            displayMode: placement.displayMode,
-            orientation: placement.orientation,
-            stackOrder: this.snapshot.placements.length,
-            zIndex: placement.zIndex,
           });
           this.snapshot.placements = [...this.snapshot.placements, copy];
           newSelection.push({ type: 'placement', id: copy.id });
@@ -482,7 +497,10 @@ export const useBookshelfStore = defineStore('bookshelf', {
         rotation: 0,
         displayMode: 'spine',
         orientation: 'vertical',
-        stackOrder: this.snapshot.placements.filter((p) => p.shelfId === shelfId).length,
+        stackOrder:
+          this.snapshot.placements
+            .filter((p) => p.shelfId === shelfId)
+            .reduce((max, p) => Math.max(max, p.stackOrder), -1) + 1,
         zIndex: 6 + this.snapshot.placements.length,
       });
       this.snapshot.placements = [...this.snapshot.placements, placement];

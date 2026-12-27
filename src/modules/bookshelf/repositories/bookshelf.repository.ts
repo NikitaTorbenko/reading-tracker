@@ -144,7 +144,8 @@ export const bookshelfRepository = {
       id: createId(),
       name,
       description,
-      snapshot: JSON.parse(JSON.stringify(snapshot)) as RoomSnapshot,
+      // structuredClone preserves Blob fields (custom decor images) that JSON would discard.
+      snapshot: structuredClone(snapshot),
       createdAt: ts,
       updatedAt: ts,
       deletedAt: null,

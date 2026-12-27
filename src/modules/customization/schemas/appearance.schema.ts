@@ -20,4 +20,6 @@ export const appearanceConfigSchema = z.object({
     accent: colorHexSchema,
     heading: colorHexSchema,
   }),
+  customBackgroundId: z.string().nullable().default(null),
+  customBackgroundOpacity: z.number().min(0.05).max(0.6).default(0.25),
 });
