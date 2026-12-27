@@ -67,6 +67,66 @@ export const ratingCriteriaRepository = {
     await db.ratingCriteria.put({ ...existing, deletedAt: ts, updatedAt: ts });
   },
 
+  /**
+   * Soft-deletes a criterion together with its ratings and prunes stale references
+   * in presets and per-book profiles in a single Dexie transaction.
+   */
+  async removeWithDependencies(id: string): Promise<{
+    presets: RatingPreset[];
+    profiles: Array<{ bookId: string; profile: BookRatingProfile }>;
+  }> {
+    return db.transaction(
+      'rw',
+      [db.ratingCriteria, db.criterionRatings, db.ratingPresets, db.meta],
+      async () => {
+        const criterion = await db.ratingCriteria.get(id);
+        if (!criterion || criterion.deletedAt) return { presets: [], profiles: [] };
+        const ts = nowIso();
+        await db.ratingCriteria.put({ ...criterion, deletedAt: ts, updatedAt: ts });
+
+        const ratings = await db.criterionRatings.where('criterionId').equals(id).toArray();
+        await db.criterionRatings.bulkPut(
+          ratings
+            .filter((row) => !row.deletedAt)
+            .map((row) => ({ ...row, deletedAt: ts, updatedAt: ts })),
+        );
+
+        const presets = await db.ratingPresets.toArray();
+        const updatedPresets: RatingPreset[] = [];
+        for (const preset of presets) {
+          if (preset.deletedAt || !preset.criterionIds.includes(id)) continue;
+          const updated: RatingPreset = {
+            ...preset,
+            criterionIds: preset.criterionIds.filter((cid) => cid !== id),
+            updatedAt: ts,
+          };
+          await db.ratingPresets.put(updated);
+          updatedPresets.push(updated);
+        }
+
+        const metaRows = await db.meta.where('key').startsWith('rating:profile:').toArray();
+        const updatedProfiles: Array<{ bookId: string; profile: BookRatingProfile }> = [];
+        for (const row of metaRows) {
+          let parsed: BookRatingProfile;
+          try {
+            parsed = JSON.parse(row.value) as BookRatingProfile;
+          } catch {
+            continue;
+          }
+          if (!Array.isArray(parsed.criterionIds) || !parsed.criterionIds.includes(id)) continue;
+          const profile: BookRatingProfile = {
+            presetId: parsed.presetId ?? null,
+            criterionIds: parsed.criterionIds.filter((cid) => cid !== id),
+          };
+          await db.meta.put({ key: row.key, value: JSON.stringify(profile) });
+          updatedProfiles.push({ bookId: row.key.slice('rating:profile:'.length), profile });
+        }
+
+        return { presets: updatedPresets, profiles: updatedProfiles };
+      },
+    );
+  },
+
   async seedDefaults(defaults: RatingCriterionInput[]): Promise<void> {
     const existing = await db.ratingCriteria.count();
     if (existing > 0) return;

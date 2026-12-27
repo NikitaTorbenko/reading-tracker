@@ -145,9 +145,13 @@ export const useRatingStore = defineStore('rating', {
     },
 
     async removeCriterion(id: string) {
-      await ratingCriteriaRepository.softDelete(id);
-      await criterionRatingsRepository.clearForCriterion(id);
+      const { presets, profiles } = await ratingCriteriaRepository.removeWithDependencies(id);
       this.criteria = this.criteria.filter((c) => c.id !== id);
+      const presetMap = new Map(presets.map((p) => [p.id, p]));
+      this.presets = this.presets.map((p) => presetMap.get(p.id) ?? p);
+      for (const { bookId, profile } of profiles) {
+        this.bookProfiles[bookId] = profile;
+      }
       for (const bookId of Object.keys(this.bookRatings)) {
         this.bookRatings[bookId] = this.bookRatings[bookId].filter((r) => r.criterionId !== id);
       }

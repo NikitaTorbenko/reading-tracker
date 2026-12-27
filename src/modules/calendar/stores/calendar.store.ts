@@ -62,9 +62,16 @@ export const useCalendarStore = defineStore('calendar', {
     },
 
     async toggleReadingDay(date: string, bookId: string) {
-      const active = await calendarRepository.toggleReadingDay(date, bookId);
-      await this.load();
-      return active;
+      try {
+        const active = await calendarRepository.toggleReadingDay(date, bookId);
+        await this.load();
+        return active;
+      } catch (error) {
+        this.error =
+          error instanceof Error ? error.message : 'Не удалось изменить день чтения.';
+        console.error('[calendar] toggleReadingDay failed', error);
+        return this.hasReadingDay(date, bookId);
+      }
     },
   },
 });

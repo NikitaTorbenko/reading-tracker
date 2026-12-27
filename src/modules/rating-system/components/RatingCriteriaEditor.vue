@@ -20,6 +20,7 @@ const criterionError = ref<string | null>(null);
 const presetDialogOpen = ref(false);
 const editingPresetId = ref<string | null>(null);
 const presetError = ref<string | null>(null);
+const pageError = ref<string | null>(null);
 
 const criterionForm = reactive({
   name: '',
@@ -41,6 +42,11 @@ const presetForm = reactive({
 });
 
 const activeCriteria = computed(() => rating.activeCriteria);
+
+function activePresetCriterionIds(preset: RatingPreset): string[] {
+  const valid = new Set(activeCriteria.value.map((c) => c.id));
+  return preset.criterionIds.filter((id) => valid.has(id));
+}
 const criterionDialogRef = ref<HTMLElement | null>(null);
 const presetDialogRef = ref<HTMLElement | null>(null);
 
@@ -109,7 +115,13 @@ async function deleteCriterion(criterion: RatingCriterion) {
     `Удалить критерий «${criterion.name}»? Оценки по этому критерию у книг будут убраны.`,
   );
   if (!ok) return;
-  await rating.removeCriterion(criterion.id);
+  pageError.value = null;
+  try {
+    await rating.removeCriterion(criterion.id);
+  } catch (error) {
+    pageError.value =
+      error instanceof Error ? error.message : 'Не удалось удалить критерий.';
+  }
 }
 
 function openPresetDialog(preset?: RatingPreset) {
@@ -120,7 +132,9 @@ function openPresetDialog(preset?: RatingPreset) {
   presetForm.genre = preset?.genre ?? '';
   const defaults = activeCriteria.value.filter((c) => c.isDefault);
   const initialIds = (defaults.length > 0 ? defaults : activeCriteria.value).map((c) => c.id);
-  presetForm.criterionIds = [...(preset?.criterionIds ?? initialIds)];
+  presetForm.criterionIds = [
+    ...(preset ? activePresetCriterionIds(preset) : initialIds),
+  ];
   presetDialogOpen.value = true;
 }
 
@@ -166,12 +180,20 @@ async function submitPreset() {
 async function deletePreset(preset: RatingPreset) {
   const ok = window.confirm(`Удалить пресет «${preset.name}»?`);
   if (!ok) return;
-  await rating.removePreset(preset.id);
+  pageError.value = null;
+  try {
+    await rating.removePreset(preset.id);
+  } catch (error) {
+    pageError.value =
+      error instanceof Error ? error.message : 'Не удалось удалить пресет.';
+  }
 }
 </script>
 
 <template>
   <div class="ratings-settings">
+    <p v-if="pageError" class="error-banner" role="alert">{{ pageError }}</p>
+
     <section class="settings-block card">
       <div class="settings-block-header">
         <div>
@@ -238,7 +260,7 @@ async function deletePreset(preset: RatingPreset) {
           <div>
             <p class="criterion-name">{{ preset.name }}</p>
             <p class="criterion-description">
-              {{ preset.genre ? `Жанр: ${preset.genre} · ` : '' }}{{ preset.criterionIds.length }} критериев
+              {{ preset.genre ? `Жанр: ${preset.genre} · ` : '' }}{{ activePresetCriterionIds(preset).length }} критериев
               <template v-if="preset.description"> · {{ preset.description }}</template>
             </p>
           </div>

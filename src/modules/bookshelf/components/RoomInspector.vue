@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useBookshelfStore } from '../stores/bookshelf.store';
 import { useLibraryStore } from '../../library/stores/library.store';
 import {
@@ -41,14 +41,26 @@ function patchPlacement(patch: Record<string, unknown>, coalesce = false) {
   bookshelf.updatePlacement(placement.value.id, patch, coalesce);
 }
 
+const decorImageError = ref<string | null>(null);
+
 function onDecorImageChange(event: Event) {
+  decorImageError.value = null;
   if (!item.value) return;
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   if (!file) return;
-  if (!file.type.startsWith('image/')) return;
-  if (file.size > 5 * 1024 * 1024) return;
+  if (!file.type.startsWith('image/')) {
+    decorImageError.value = 'Выберите файл изображения.';
+    input.value = '';
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    decorImageError.value = 'Изображение должно быть не больше 5 МБ.';
+    input.value = '';
+    return;
+  }
   bookshelf.updateItem(item.value.id, { imageBlob: file, kind: 'image' });
+  input.value = '';
 }
 </script>
 
@@ -148,6 +160,7 @@ function onDecorImageChange(event: Event) {
           <span class="field-label">Своё изображение</span>
           <input class="input" type="file" accept="image/*" @change="onDecorImageChange" />
         </label>
+        <p v-if="decorImageError" class="error-banner" role="alert">{{ decorImageError }}</p>
         <div class="form-grid">
           <label class="field">
             <span class="field-label">X</span>

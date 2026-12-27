@@ -7,6 +7,7 @@ import { normalizeRating } from '../utils/rating';
 const props = defineProps<{ bookId: string }>();
 const rating = useRatingStore();
 const selectedPresetId = ref<string>('');
+const actionError = ref<string | null>(null);
 
 const criteria = computed(() => rating.activeCriteriaForBook(props.bookId));
 const ratingsByCriterion = computed(() => {
@@ -47,15 +48,30 @@ function presetOptions() {
   return rating.presets;
 }
 
+function reportError(error: unknown, fallback: string) {
+  actionError.value = error instanceof Error ? error.message : fallback;
+}
+
 async function onPresetChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value;
-  await rating.applyPreset(props.bookId, value || null);
+  actionError.value = null;
+  try {
+    await rating.applyPreset(props.bookId, value || null);
+  } catch (error) {
+    reportError(error, 'Не удалось применить пресет критериев.');
+    selectedPresetId.value = activeProfile.value?.presetId ?? '';
+  }
 }
 
 async function setValueDirect(criterion: RatingCriterion, value: number) {
   if (!Number.isFinite(value)) return;
   const clamped = Math.min(criterion.max, Math.max(criterion.min, value));
-  await rating.setBookRating(props.bookId, criterion.id, clamped);
+  actionError.value = null;
+  try {
+    await rating.setBookRating(props.bookId, criterion.id, clamped);
+  } catch (error) {
+    reportError(error, 'Не удалось сохранить оценку.');
+  }
 }
 
 async function setValue(criterion: RatingCriterion, event: Event) {
@@ -84,6 +100,7 @@ async function setValue(criterion: RatingCriterion, event: Event) {
     </div>
 
     <p v-if="rating.error" class="error-banner" role="status">{{ rating.error }}</p>
+    <p v-if="actionError" class="error-banner" role="alert">{{ actionError }}</p>
     <p v-if="criteria.length === 0" class="criteria-empty">
       Критерии ещё не настроены. Их можно создать в «Настройках».
     </p>
