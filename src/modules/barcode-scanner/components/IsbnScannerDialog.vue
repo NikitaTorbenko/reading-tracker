@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { onBeforeUnmount, ref, toRef, watch } from 'vue';
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser';
 import { Camera, X } from 'lucide-vue-next';
 import { isValidIsbn, normalizeIsbn } from '../../book-search/utils/isbn';
+import { useDialogA11y } from '../../../shared/composables/useDialogA11y';
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: []; detected: [isbn: string] }>();
@@ -12,8 +13,11 @@ const devices = ref<MediaDeviceInfo[]>([]);
 const selectedDeviceId = ref('');
 const error = ref<string | null>(null);
 const scanning = ref(false);
+const dialogRef = ref<HTMLElement | null>(null);
 let controls: IScannerControls | null = null;
 let startToken = 0;
+
+useDialogA11y(toRef(props, 'open'), dialogRef, close);
 
 function stop() {
   startToken += 1;
@@ -83,15 +87,15 @@ onBeforeUnmount(stop);
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="open"
-      class="dialog-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Сканирование ISBN"
-      @click.self="close"
-    >
-      <div class="dialog dialog-sm scanner-dialog">
+    <div v-if="open" class="dialog-backdrop">
+      <div
+        ref="dialogRef"
+        class="dialog dialog-sm scanner-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Сканирование ISBN"
+        tabindex="-1"
+      >
         <header class="dialog-header">
           <div>
             <p class="dialog-eyebrow">Библиотека</p>

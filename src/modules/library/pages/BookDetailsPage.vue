@@ -18,6 +18,14 @@ const tabs: { id: BookTab; label: string }[] = [
   { id: 'journal', label: 'Дневник' },
 ];
 
+function tabButtonId(id: BookTab): string {
+  return `book-tab-${id}`;
+}
+
+function tabPanelId(id: BookTab): string {
+  return `book-tabpanel-${id}`;
+}
+
 const route = useRoute();
 const router = useRouter();
 const library = useLibraryStore();
@@ -80,8 +88,12 @@ async function handleDelete() {
 
 async function handleSubmit(payload: BookInput) {
   if (!book.value) return;
-  await library.updateBook(book.value.id, payload);
-  dialogOpen.value = false;
+  try {
+    await library.updateBook(book.value.id, payload);
+    dialogOpen.value = false;
+  } catch {
+    // Store exposes the error; keep the dialog open so the user can fix the input.
+  }
 }
 
 function formatDate(iso: string): string {
@@ -177,11 +189,14 @@ function formatDate(iso: string): string {
         <div class="tabs" role="tablist" aria-label="Разделы карточки книги">
           <button
             v-for="tab in tabs"
+            :id="tabButtonId(tab.id)"
             :key="tab.id"
             type="button"
             class="tab-btn"
             role="tab"
             :aria-selected="activeTab === tab.id"
+            :aria-controls="tabPanelId(tab.id)"
+            :tabindex="activeTab === tab.id ? 0 : -1"
             :class="{ active: activeTab === tab.id }"
             @click="activeTab = tab.id"
           >
@@ -189,8 +204,15 @@ function formatDate(iso: string): string {
           </button>
         </div>
 
-        <div class="tab-content" role="tabpanel">
-          <div v-if="activeTab === 'overview'" class="details-overview">
+        <div class="tab-content">
+          <div
+            v-if="activeTab === 'overview'"
+            :id="tabPanelId('overview')"
+            class="details-overview"
+            role="tabpanel"
+            :aria-labelledby="tabButtonId('overview')"
+            tabindex="0"
+          >
             <dl class="details-grid">
               <div v-if="book.series" class="details-item">
                 <dt>Серия</dt>
@@ -228,8 +250,24 @@ function formatDate(iso: string): string {
             </div>
           </div>
 
-          <BookRatingsPanel v-else-if="activeTab === 'ratings'" :book-id="book.id" />
-          <BookJournalPanel v-else :book-id="book.id" />
+          <div
+            v-else-if="activeTab === 'ratings'"
+            :id="tabPanelId('ratings')"
+            role="tabpanel"
+            :aria-labelledby="tabButtonId('ratings')"
+            tabindex="0"
+          >
+            <BookRatingsPanel :book-id="book.id" />
+          </div>
+          <div
+            v-else
+            :id="tabPanelId('journal')"
+            role="tabpanel"
+            :aria-labelledby="tabButtonId('journal')"
+            tabindex="0"
+          >
+            <BookJournalPanel :book-id="book.id" />
+          </div>
         </div>
       </section>
     </template>

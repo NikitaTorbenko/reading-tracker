@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from 'vue';
 import { Plus, Trash2, Pencil, Check, X, Layers } from 'lucide-vue-next';
 import { useRatingStore } from '../stores/rating.store';
+import { useDialogA11y } from '../../../shared/composables/useDialogA11y';
 import {
   CRITERION_VISUALIZATION_LABELS,
   CRITERION_VISUALIZATIONS,
@@ -40,6 +41,11 @@ const presetForm = reactive({
 });
 
 const activeCriteria = computed(() => rating.activeCriteria);
+const criterionDialogRef = ref<HTMLElement | null>(null);
+const presetDialogRef = ref<HTMLElement | null>(null);
+
+useDialogA11y(criterionDialogOpen, criterionDialogRef, closeCriterionDialog);
+useDialogA11y(presetDialogOpen, presetDialogRef, closePresetDialog);
 
 function openCriterionDialog(criterion?: RatingCriterion) {
   criterionError.value = null;
@@ -250,8 +256,8 @@ async function deletePreset(preset: RatingPreset) {
     </section>
 
     <Teleport to="body">
-      <div v-if="criterionDialogOpen" class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="Критерий оценки" @click.self="closeCriterionDialog">
-        <div class="dialog dialog-sm">
+      <div v-if="criterionDialogOpen" class="dialog-backdrop">
+        <div ref="criterionDialogRef" class="dialog dialog-sm" role="dialog" aria-modal="true" aria-label="Критерий оценки" tabindex="-1">
           <header class="dialog-header">
             <div>
               <p class="dialog-eyebrow">Критерии оценок</p>
@@ -312,8 +318,8 @@ async function deletePreset(preset: RatingPreset) {
         </div>
       </div>
 
-      <div v-if="presetDialogOpen" class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="Пресет критериев" @click.self="closePresetDialog">
-        <div class="dialog dialog-sm">
+      <div v-if="presetDialogOpen" class="dialog-backdrop">
+        <div ref="presetDialogRef" class="dialog dialog-sm" role="dialog" aria-modal="true" aria-label="Пресет критериев" tabindex="-1">
           <header class="dialog-header">
             <div>
               <p class="dialog-eyebrow">Пресеты</p>

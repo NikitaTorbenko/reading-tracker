@@ -161,8 +161,10 @@ export const metadataService = {
       if (!response.ok) return null;
       const blob = await response.blob();
       if (!blob.type.startsWith('image/') || blob.size > 5 * 1024 * 1024) return null;
+      reportExternalNetworkResult(true);
       return blob;
     } catch {
+      reportExternalNetworkResult(false);
       return null;
     } finally {
       clearTimeout(timer);

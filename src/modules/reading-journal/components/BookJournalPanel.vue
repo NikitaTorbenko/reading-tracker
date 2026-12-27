@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { Eye, Heart, Plus, Trash2, Pencil, Check, X } from 'lucide-vue-next';
 import { useJournalStore } from '../stores/journal.store';
 import { useObjectUrl } from '../../../shared/composables/useObjectUrl';
+import { useDialogA11y } from '../../../shared/composables/useDialogA11y';
 import type { Character, JournalQuote } from '../types/journal';
 
 const props = defineProps<{ bookId: string }>();
@@ -57,6 +58,14 @@ const relationshipForm = reactive({
 });
 const relationshipError = ref<string | null>(null);
 const revealedRelationships = ref(new Set<string>());
+
+const quoteDialogRef = ref<HTMLElement | null>(null);
+const characterDialogRef = ref<HTMLElement | null>(null);
+const relationshipDialogRef = ref<HTMLElement | null>(null);
+
+useDialogA11y(quoteDialogOpen, quoteDialogRef, () => { quoteDialogOpen.value = false; });
+useDialogA11y(characterDialogOpen, characterDialogRef, closeCharacterDialog);
+useDialogA11y(relationshipDialogOpen, relationshipDialogRef, () => { relationshipDialogOpen.value = false; });
 
 watch(
   () => state.value.entry,
@@ -508,8 +517,8 @@ function characterName(id: string): string {
     </section>
 
     <Teleport to="body">
-      <div v-if="quoteDialogOpen" class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="Цитата" @click.self="quoteDialogOpen = false">
-        <div class="dialog dialog-sm">
+      <div v-if="quoteDialogOpen" class="dialog-backdrop">
+        <div ref="quoteDialogRef" class="dialog dialog-sm" role="dialog" aria-modal="true" aria-label="Цитата" tabindex="-1">
           <header class="dialog-header">
             <div>
               <p class="dialog-eyebrow">Дневник</p>
@@ -543,8 +552,8 @@ function characterName(id: string): string {
         </div>
       </div>
 
-      <div v-if="characterDialogOpen" class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="Персонаж" @click.self="closeCharacterDialog">
-        <div class="dialog dialog-sm">
+      <div v-if="characterDialogOpen" class="dialog-backdrop">
+        <div ref="characterDialogRef" class="dialog dialog-sm" role="dialog" aria-modal="true" aria-label="Персонаж" tabindex="-1">
           <header class="dialog-header">
             <div>
               <p class="dialog-eyebrow">Дневник</p>
@@ -600,8 +609,8 @@ function characterName(id: string): string {
         </div>
       </div>
 
-      <div v-if="relationshipDialogOpen" class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="Связь персонажей" @click.self="relationshipDialogOpen = false">
-        <div class="dialog dialog-sm">
+      <div v-if="relationshipDialogOpen" class="dialog-backdrop">
+        <div ref="relationshipDialogRef" class="dialog dialog-sm" role="dialog" aria-modal="true" aria-label="Связь персонажей" tabindex="-1">
           <header class="dialog-header">
             <div>
               <p class="dialog-eyebrow">Дневник</p>

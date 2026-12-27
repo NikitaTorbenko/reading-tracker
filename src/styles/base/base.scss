@@ -29,7 +29,7 @@ svg {
 
 a {
   color: var(--color-accent);
-  text-decoration-color: rgba(168, 109, 79, 0.35);
+  text-decoration-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
   text-underline-offset: 3px;
 }
 

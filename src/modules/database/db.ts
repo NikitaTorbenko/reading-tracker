@@ -1,5 +1,6 @@
 ﻿import Dexie, { type Table } from 'dexie';
 import type { Book } from '../library/types/book';
+import type { Collection, CollectionEntry } from '../library/types/collection';
 import type { RatingCriterion, RatingPreset, BookCriterionRating } from '../rating-system/types/rating';
 import type {
   JournalEntry,
@@ -29,6 +30,8 @@ export interface AppMeta {
 
 export class ReadingTrackerDB extends Dexie {
   books!: Table<Book, string>;
+  collections!: Table<Collection, string>;
+  collectionEntries!: Table<CollectionEntry, string>;
   meta!: Table<AppMeta, string>;
   ratingCriteria!: Table<RatingCriterion, string>;
   ratingPresets!: Table<RatingPreset, string>;
@@ -232,9 +235,47 @@ export class ReadingTrackerDB extends Dexie {
       .upgrade(async (tx) => {
         await tx.table('meta').put({ key: 'schemaVersion', value: '7' });
       });
+
+    // Version 8: additive schema for user collections and separate book-collection links.
+    // A book stays a single entity in `books`; each collection membership is a `CollectionEntry`.
+    // Existing stores and rows are untouched; no physical deletes.
+    this.version(8)
+      .stores({
+        books:
+          'id, title, author, status, favorite, series, createdAt, updatedAt, deletedAt, *genres, *tags',
+        collections: 'id, name, sortOrder, updatedAt, deletedAt',
+        collectionEntries:
+          'id, collectionId, bookId, &[collectionId+bookId], sortOrder, updatedAt, deletedAt',
+        meta: 'key',
+        ratingCriteria: 'id, name, sortOrder, updatedAt, deletedAt',
+        ratingPresets: 'id, name, genre, updatedAt, deletedAt',
+        criterionRatings: 'id, bookId, criterionId, &[bookId+criterionId], updatedAt, deletedAt',
+        journalEntries: 'id, &bookId, startDate, endDate, updatedAt, deletedAt',
+        journalQuotes: 'id, bookId, entryId, isSpoiler, createdAt, updatedAt, deletedAt',
+        characters: 'id, bookId, name, isFavorite, updatedAt, deletedAt',
+        characterRelationships: 'id, bookId, fromCharacterId, toCharacterId, updatedAt, deletedAt',
+        rooms: 'id, name, sortOrder, updatedAt, deletedAt',
+        shelves: 'id, roomId, name, x, y, width, height, sortOrder, updatedAt, deletedAt',
+        shelfItems: 'id, roomId, shelfId, kind, x, y, zIndex, updatedAt, deletedAt',
+        placements:
+          'id, roomId, shelfId, bookId, position, x, y, zIndex, updatedAt, deletedAt',
+        roomTemplates: 'id, name, createdAt, updatedAt, deletedAt',
+        readingDays: 'id, date, bookId, &[date+bookId], updatedAt, deletedAt',
+        tierLists: 'id, name, sortOrder, updatedAt, deletedAt',
+        tierRanks: 'id, tierListId, sortOrder, updatedAt, deletedAt',
+        tierEntries:
+          'id, tierListId, rankId, bookId, &[tierListId+bookId], sortOrder, updatedAt, deletedAt',
+        appearancePresets: 'id, name, updatedAt, deletedAt',
+        recommendationFeedback: 'id, bookId, action, createdAt, updatedAt, deletedAt',
+        preferenceSnapshots: 'id, createdAt, updatedAt, deletedAt',
+        aiCache: 'id, createdAt, expiresAt',
+      })
+      .upgrade(async (tx) => {
+        await tx.table('meta').put({ key: 'schemaVersion', value: '8' });
+      });
   }
 }
 
 export const db = new ReadingTrackerDB();
 
-export const DB_SCHEMA_VERSION = 7;
+export const DB_SCHEMA_VERSION = 8;

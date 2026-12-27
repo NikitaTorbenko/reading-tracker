@@ -39,12 +39,16 @@ function closeDialog() {
 }
 
 async function handleSubmit(payload: BookInput) {
-  if (editingBook.value) {
-    await library.updateBook(editingBook.value.id, payload);
-  } else {
-    await library.addBook(payload);
+  try {
+    if (editingBook.value) {
+      await library.updateBook(editingBook.value.id, payload);
+    } else {
+      await library.addBook(payload);
+    }
+    closeDialog();
+  } catch {
+    // Store exposes the error; keep the dialog open so the user can fix the input.
   }
-  closeDialog();
 }
 
 async function handleDelete(book: Book) {

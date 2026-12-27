@@ -5,6 +5,7 @@ import type {
   RecommendationResult,
   SemanticSearchResult,
 } from '../types/discovery';
+import { reportExternalNetworkResult } from '../../../shared/composables/useNetworkStatus';
 
 const discoveredBookSchema = z.object({
   bookId: z.string().uuid().optional(),
@@ -78,7 +79,14 @@ async function postJson<T>(path: string, body: unknown, schema: z.ZodType<T>): P
     }
     if (!response.ok) throw new Error(`AI_API_ERROR_${response.status}`);
     // External responses are untrusted and must pass strict validation.
-    return schema.parse(await response.json());
+    const parsed = schema.parse(await response.json());
+    reportExternalNetworkResult(true);
+    return parsed;
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof DOMException) {
+      reportExternalNetworkResult(false);
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }

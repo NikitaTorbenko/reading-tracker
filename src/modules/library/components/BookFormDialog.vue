@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, reactive, ref, toRef, watch } from 'vue';
 import { ImagePlus, ScanBarcode, Search, X } from 'lucide-vue-next';
 import { BOOK_STATUS_LABELS, BOOK_STATUSES, type Book, type BookInput } from '../types/book';
 const IsbnScannerDialog = defineAsyncComponent(
@@ -8,6 +8,7 @@ const IsbnScannerDialog = defineAsyncComponent(
 import { metadataService, type BookMetadata } from '../../book-search/services/metadata.service';
 import { isValidIsbn, normalizeIsbn } from '../../book-search/utils/isbn';
 import { useLibraryStore } from '../stores/library.store';
+import { useDialogA11y } from '../../../shared/composables/useDialogA11y';
 
 const library = useLibraryStore();
 
@@ -47,6 +48,9 @@ const metadataError = ref<string | null>(null);
 const metadataResults = ref<BookMetadata[]>([]);
 const metadataOpen = ref(false);
 const formError = ref<string | null>(null);
+const dialogRef = ref<HTMLElement | null>(null);
+
+useDialogA11y(toRef(props, 'open'), dialogRef, () => emit('close'));
 
 const isEditing = computed(() => Boolean(props.book));
 
@@ -264,9 +268,6 @@ function onSubmit() {
   });
 }
 
-function onBackdropClick(event: MouseEvent) {
-  if (event.target === event.currentTarget) emit('close');
-}
 </script>
 
 <template>
@@ -274,12 +275,15 @@ function onBackdropClick(event: MouseEvent) {
     <div
       v-if="open"
       class="dialog-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Форма книги"
-      @click="onBackdropClick"
     >
-      <div class="dialog">
+      <div
+        ref="dialogRef"
+        class="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Форма книги"
+        tabindex="-1"
+      >
         <header class="dialog-header">
           <div>
             <p class="dialog-eyebrow">Библиотека</p>

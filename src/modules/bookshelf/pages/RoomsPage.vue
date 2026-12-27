@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useBookshelfStore } from '../stores/bookshelf.store';
 import { useLibraryStore } from '../../library/stores/library.store';
+import { useDialogA11y } from '../../../shared/composables/useDialogA11y';
 import RoomCanvas from '../components/RoomCanvas.vue';
 import RoomInspector from '../components/RoomInspector.vue';
 import {
@@ -29,6 +30,9 @@ const templateDialogOpen = ref(false);
 const newTemplateName = ref('');
 const newTemplateDescription = ref('');
 const selectedTemplateId = ref('');
+const templateDialogRef = ref<HTMLElement | null>(null);
+
+useDialogA11y(templateDialogOpen, templateDialogRef, () => { templateDialogOpen.value = false; });
 
 onMounted(() => {
   if (!library.isInitialized) void library.load();
@@ -293,8 +297,8 @@ async function applySelectedTemplate() {
     </div>
 
     <Teleport to="body">
-      <div v-if="templateDialogOpen" class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="Шаблоны композиций" @click.self="templateDialogOpen = false">
-        <div class="dialog dialog-sm">
+      <div v-if="templateDialogOpen" class="dialog-backdrop">
+        <div ref="templateDialogRef" class="dialog dialog-sm" role="dialog" aria-modal="true" aria-label="Шаблоны композиций" tabindex="-1">
           <header class="dialog-header">
             <div>
               <p class="dialog-eyebrow">Комнаты</p>
