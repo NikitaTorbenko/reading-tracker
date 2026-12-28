@@ -27,6 +27,7 @@ const entryForm = reactive({
 const entrySaving = ref(false);
 const entrySaved = ref(false);
 const entryError = ref<string | null>(null);
+const actionError = ref<string | null>(null);
 const notesSpoilerRevealed = ref(false);
 
 const quoteDialogOpen = ref(false);
@@ -174,10 +175,19 @@ async function submitQuote() {
   }
 }
 
+async function runAction(action: () => Promise<unknown>, fallback: string) {
+  actionError.value = null;
+  try {
+    await action();
+  } catch (error) {
+    actionError.value = error instanceof Error ? error.message : fallback;
+  }
+}
+
 async function removeQuote(id: string) {
   const ok = window.confirm('Удалить эту цитату?');
   if (!ok) return;
-  await journal.removeQuote(props.bookId, id);
+  await runAction(() => journal.removeQuote(props.bookId, id), 'Не удалось удалить цитату.');
 }
 
 function revokeCharacterPreview() {
@@ -260,13 +270,19 @@ async function submitCharacter() {
 }
 
 async function toggleCharacterFavorite(character: Character) {
-  await journal.updateCharacter(props.bookId, character.id, { isFavorite: !character.isFavorite });
+  await runAction(
+    () => journal.updateCharacter(props.bookId, character.id, { isFavorite: !character.isFavorite }),
+    'Не удалось обновить персонажа.',
+  );
 }
 
 async function removeCharacter(character: Character) {
   const ok = window.confirm(`Удалить персонажа «${character.name}»?`);
   if (!ok) return;
-  await journal.removeCharacter(props.bookId, character.id);
+  await runAction(
+    () => journal.removeCharacter(props.bookId, character.id),
+    'Не удалось удалить персонажа.',
+  );
 }
 
 function openRelationshipDialog() {
@@ -306,7 +322,10 @@ async function submitRelationship() {
 async function removeRelationship(id: string) {
   const ok = window.confirm('Удалить связь между персонажами?');
   if (!ok) return;
-  await journal.removeRelationship(props.bookId, id);
+  await runAction(
+    () => journal.removeRelationship(props.bookId, id),
+    'Не удалось удалить связь.',
+  );
 }
 
 function characterName(id: string): string {
@@ -317,6 +336,7 @@ function characterName(id: string): string {
 <template>
   <div class="journal-panel">
     <p v-if="state.error" class="error-banner" role="status">{{ state.error }}</p>
+    <p v-if="actionError" class="error-banner" role="alert">{{ actionError }}</p>
 
     <section class="journal-section">
       <div class="journal-section-header">
