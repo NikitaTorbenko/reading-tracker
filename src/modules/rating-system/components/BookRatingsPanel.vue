@@ -99,7 +99,7 @@ async function setValue(criterion: RatingCriterion, event: Event) {
       </label>
     </div>
 
-    <p v-if="rating.error" class="error-banner" role="status">{{ rating.error }}</p>
+    <p v-if="rating.error" class="error-banner" role="alert">{{ rating.error }}</p>
     <p v-if="actionError" class="error-banner" role="alert">{{ actionError }}</p>
     <p v-if="criteria.length === 0" class="criteria-empty">
       Критерии ещё не настроены. Их можно создать в «Настройках».

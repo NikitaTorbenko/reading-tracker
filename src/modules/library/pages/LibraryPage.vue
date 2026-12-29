@@ -74,16 +74,28 @@ async function handleSubmit(payload: BookInput) {
 async function handleDelete(book: Book) {
   const ok = window.confirm(`Удалить книгу «${book.title}» из библиотеки?`);
   if (!ok) return;
-  await library.removeBook(book.id);
+  try {
+    await library.removeBook(book.id);
+  } catch {
+    // Store exposes the error in library.error.
+  }
 }
 
 async function toggleFavorite(book: Book) {
-  await library.updateBook(book.id, { favorite: !book.favorite });
+  try {
+    await library.updateBook(book.id, { favorite: !book.favorite });
+  } catch {
+    // Store exposes the error in library.error.
+  }
 }
 
 async function changeStatus(book: Book, status: BookStatus) {
   if (book.status === status) return;
-  await library.updateBook(book.id, { status });
+  try {
+    await library.updateBook(book.id, { status });
+  } catch {
+    // Store exposes the error in library.error.
+  }
 }
 
 function statusLabel(status: BookStatus): string {
@@ -199,7 +211,7 @@ function statusLabel(status: BookStatus): string {
 
     <CollectionsPanel />
 
-    <p v-if="library.error" class="error-banner" role="status">
+    <p v-if="library.error" class="error-banner" role="alert">
       {{ library.error }}
     </p>
 

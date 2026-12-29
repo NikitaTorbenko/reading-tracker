@@ -179,12 +179,18 @@ export const useRatingStore = defineStore('rating', {
     },
 
     async loadBookRatings(bookId: string) {
-      const [rows, profile] = await Promise.all([
-        criterionRatingsRepository.listForBook(bookId),
-        bookRatingProfileRepository.get(bookId),
-      ]);
-      this.bookRatings[bookId] = rows;
-      this.bookProfiles[bookId] = profile;
+      try {
+        const [rows, profile] = await Promise.all([
+          criterionRatingsRepository.listForBook(bookId),
+          bookRatingProfileRepository.get(bookId),
+        ]);
+        this.bookRatings[bookId] = rows;
+        this.bookProfiles[bookId] = profile;
+      } catch (error) {
+        this.error =
+          error instanceof Error ? error.message : 'Не удалось загрузить оценки книги.';
+        console.error('[rating] loadBookRatings failed', error);
+      }
     },
 
     async applyPreset(bookId: string, presetId: string | null) {

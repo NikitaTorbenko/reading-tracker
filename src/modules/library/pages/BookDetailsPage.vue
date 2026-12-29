@@ -39,6 +39,11 @@ const { getUrl } = useObjectUrl();
 const activeTab = ref<BookTab>('overview');
 const dialogOpen = ref(false);
 const collectionsDialogOpen = ref(false);
+const actionError = ref<string | null>(null);
+
+function reportActionError(error: unknown, fallback: string) {
+  actionError.value = error instanceof Error ? error.message : fallback;
+}
 
 onMounted(() => {
   if (collections.collections.length === 0 && !collections.isLoading) void collections.load();
@@ -78,20 +83,35 @@ function statusLabel(status: BookStatus): string {
 
 async function changeStatus(status: BookStatus) {
   if (!book.value || book.value.status === status) return;
-  await library.updateBook(book.value.id, { status });
+  actionError.value = null;
+  try {
+    await library.updateBook(book.value.id, { status });
+  } catch (error) {
+    reportActionError(error, 'Не удалось изменить статус книги.');
+  }
 }
 
 async function toggleFavorite() {
   if (!book.value) return;
-  await library.updateBook(book.value.id, { favorite: !book.value.favorite });
+  actionError.value = null;
+  try {
+    await library.updateBook(book.value.id, { favorite: !book.value.favorite });
+  } catch (error) {
+    reportActionError(error, 'Не удалось обновить избранное.');
+  }
 }
 
 async function handleDelete() {
   if (!book.value) return;
   const ok = window.confirm(`Удалить книгу «${book.value.title}» из библиотеки?`);
   if (!ok) return;
-  await library.removeBook(book.value.id);
-  await router.push('/library');
+  actionError.value = null;
+  try {
+    await library.removeBook(book.value.id);
+    await router.push('/library');
+  } catch (error) {
+    reportActionError(error, 'Не удалось удалить книгу.');
+  }
 }
 
 async function handleSubmit(payload: BookInput) {
@@ -135,6 +155,10 @@ function formatDate(iso: string): string {
     </section>
 
     <template v-else>
+      <p v-if="actionError || library.error" class="error-banner" role="alert">
+        {{ actionError || library.error }}
+      </p>
+
       <section class="book-details card">
         <div class="book-details-cover">
           <img v-if="coverSrc" :src="coverSrc" :alt="`Обложка книги ${book.title}`" />

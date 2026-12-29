@@ -320,6 +320,9 @@ export async function importBackupZip(
       );
 
       for (const row of rows) {
+        // The live schema marker belongs to the running app, never to the archive:
+        // importing an older backup with replace_conflicts must not downgrade it.
+        if (table.name === 'meta' && row.key === 'schemaVersion') continue;
         const key = JSON.stringify(primaryKeyValue(table, row));
         if (existingKeys.has(key) && strategy === 'skip_conflicts') {
           skipped += 1;
@@ -331,6 +334,7 @@ export async function importBackupZip(
         imported += 1;
       }
     }
+    await tx.table('meta').put({ key: 'schemaVersion', value: String(DB_SCHEMA_VERSION) });
   });
 
   return { imported, skipped };
