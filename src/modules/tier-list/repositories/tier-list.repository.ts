@@ -105,32 +105,45 @@ export const tierListRepository = {
 
   /** One book per tier list; calling again moves it to another rank. */
   async assignBook(tierListId: string, rankId: string, bookId: string): Promise<TierEntry> {
-    const existing = await db.tierEntries.where('[tierListId+bookId]').equals([tierListId, bookId]).first();
-    const ts = nowIso();
-    if (existing) {
-      if (existing.rankId === rankId && !existing.deletedAt) return existing;
-      const updated: TierEntry = {
-        ...existing,
+    return db.transaction('rw', [db.tierLists, db.tierRanks, db.tierEntries], async () => {
+      const [list, rank] = await Promise.all([
+        db.tierLists.get(tierListId),
+        db.tierRanks.get(rankId),
+      ]);
+      if (!list || list.deletedAt) throw new Error('Тир-лист не найден или удалён.');
+      if (!rank || rank.deletedAt || rank.tierListId !== tierListId) {
+        throw new Error('Уровень не найден, удалён или не принадлежит этому тир-листу.');
+      }
+      const existing = await db.tierEntries
+        .where('[tierListId+bookId]')
+        .equals([tierListId, bookId])
+        .first();
+      const ts = nowIso();
+      if (existing) {
+        if (existing.rankId === rankId && !existing.deletedAt) return existing;
+        const updated: TierEntry = {
+          ...existing,
+          rankId,
+          deletedAt: null,
+          updatedAt: ts,
+        };
+        await db.tierEntries.put(updated);
+        return updated;
+      }
+      const entries = await db.tierEntries.where('tierListId').equals(tierListId).toArray();
+      const row: TierEntry = {
+        id: createId(),
+        tierListId,
         rankId,
-        deletedAt: null,
+        bookId,
+        sortOrder: nextSortOrder(entries),
+        createdAt: ts,
         updatedAt: ts,
+        deletedAt: null,
       };
-      await db.tierEntries.put(updated);
-      return updated;
-    }
-    const entries = await db.tierEntries.where('tierListId').equals(tierListId).toArray();
-    const row: TierEntry = {
-      id: createId(),
-      tierListId,
-      rankId,
-      bookId,
-      sortOrder: nextSortOrder(entries),
-      createdAt: ts,
-      updatedAt: ts,
-      deletedAt: null,
-    };
-    await db.tierEntries.add(row);
-    return row;
+      await db.tierEntries.add(row);
+      return row;
+    });
   },
 
   async removeEntry(id: string): Promise<void> {

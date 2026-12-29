@@ -61,10 +61,9 @@ export const ratingCriteriaRepository = {
   },
 
   async softDelete(id: string): Promise<void> {
-    const existing = await db.ratingCriteria.get(id);
-    if (!existing || existing.deletedAt) return;
-    const ts = nowIso();
-    await db.ratingCriteria.put({ ...existing, deletedAt: ts, updatedAt: ts });
+    // Keep this method consistent with removeWithDependencies so ratings, presets
+    // and profiles never retain references to a deleted criterion.
+    await this.removeWithDependencies(id);
   },
 
   /**
@@ -218,6 +217,12 @@ export const criterionRatingsRepository = {
   },
 
   async setValue(bookId: string, criterionId: string, value: number): Promise<BookCriterionRating> {
+    if (!Number.isFinite(value)) throw new Error('Оценка должна быть конечным числом.');
+    const criterion = await db.ratingCriteria.get(criterionId);
+    if (!criterion || criterion.deletedAt) {
+      throw new Error('Нельзя оценить по удалённому или несуществующему критерию.');
+    }
+    const safeValue = clampRating(value, criterion);
     const existing = await db.criterionRatings
       .where('[bookId+criterionId]')
       .equals([bookId, criterionId])
@@ -228,7 +233,7 @@ export const criterionRatingsRepository = {
       // Reuse stable ID when reviving a soft-deleted rating (unique [bookId+criterionId] index).
       const updated: BookCriterionRating = {
         ...existing,
-        value,
+        value: safeValue,
         updatedAt: ts,
         deletedAt: null,
       };
@@ -240,7 +245,7 @@ export const criterionRatingsRepository = {
       id: createId(),
       bookId,
       criterionId,
-      value,
+      value: safeValue,
       createdAt: ts,
       updatedAt: ts,
       deletedAt: null,
