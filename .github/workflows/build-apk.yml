@@ -16,7 +16,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: "npm"
+          cache: "yarn"
+
+      - name: Включение Corepack
+        run: corepack enable
 
       - name: Настройка Java 21
         uses: actions/setup-java@v4
@@ -25,10 +28,10 @@ jobs:
           java-version: "21"
 
       - name: Установка зависимостей
-        run: npm ci
+        run: yarn install --frozen-lockfile
 
       - name: Сборка Vue-приложения
-        run: npm run build
+        run: yarn build
 
       - name: Синхронизация с Android
         run: npx cap sync android
