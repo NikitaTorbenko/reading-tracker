@@ -136,6 +136,20 @@ test('local semantic search ranks library books without fabricating titles', () 
   assert.ok(result.items.some((i) => i.bookId === 'a'));
   assert.ok(result.items.every((i) => i.external === undefined));
   assert.ok(result.items.every((i) => !i.reason.includes('секретно')));
+
+  const withSimilar = [
+    ...books,
+    book('c', { title: 'Другой замок', genres: ['Фэнтези'], tags: ['мрачное'] }),
+  ];
+  const byAnchor = buildLocalSemanticSearch({
+    query: '',
+    anchorBookIds: ['a'],
+    books: withSimilar,
+    feedback: [],
+    allowNotes: false,
+  });
+  assert.ok(!byAnchor.items.some((i) => i.bookId === 'a'), 'anchor book must not be suggested as similar to itself');
+  assert.ok(byAnchor.items.some((i) => i.bookId === 'c'), 'books sharing anchor genres/tags are still suggested');
 });
 
 test('survey selects unanswered questions and skips unknown/indifferent answers', () => {

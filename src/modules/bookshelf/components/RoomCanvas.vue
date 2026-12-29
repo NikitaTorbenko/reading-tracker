@@ -277,11 +277,13 @@ function startElementDrag(event: PointerEvent, ref: SelectionRef) {
   const onUp = () => {
     target.removeEventListener('pointermove', onMove);
     target.removeEventListener('pointerup', onUp);
+    target.removeEventListener('pointercancel', onUp);
     if (moved) bookshelf.commit();
   };
 
   target.addEventListener('pointermove', onMove);
   target.addEventListener('pointerup', onUp);
+  target.addEventListener('pointercancel', onUp);
 }
 
 function startPan(event: PointerEvent) {
@@ -301,9 +303,11 @@ function startPan(event: PointerEvent) {
     const onUp = () => {
       target.removeEventListener('pointermove', onMove);
       target.removeEventListener('pointerup', onUp);
+      target.removeEventListener('pointercancel', onUp);
     };
     target.addEventListener('pointermove', onMove);
     target.addEventListener('pointerup', onUp);
+    target.addEventListener('pointercancel', onUp);
   }
 }
 
@@ -339,6 +343,10 @@ function onKeyDown(event: KeyboardEvent) {
   const targetEl = event.target as HTMLElement | null;
   const tag = targetEl?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable) return;
+  // Editor shortcuts act only when focus is inside the canvas or on the page body,
+  // never when navigating toolbar buttons, links or inspector controls.
+  const inCanvasOrBody = targetEl === document.body || Boolean(viewportRef.value?.contains(targetEl));
+  if (!inCanvasOrBody) return;
 
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
     event.preventDefault();
@@ -348,8 +356,6 @@ function onKeyDown(event: KeyboardEvent) {
     event.preventDefault();
     bookshelf.duplicateSelection();
   } else if (event.key === 'Delete' || event.key === 'Backspace') {
-    // Only delete when focus is in the canvas or on the page body, not on toolbar controls.
-    if (targetEl !== document.body && !viewportRef.value?.contains(targetEl)) return;
     event.preventDefault();
     bookshelf.removeSelection();
   } else if (event.key === 'Escape') {

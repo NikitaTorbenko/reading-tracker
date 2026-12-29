@@ -26,6 +26,7 @@ function normalizedScore(books: Book[], ratings: BookCriterionRating[], criteria
   const criteriaById = new Map(criteria.filter((c) => !c.deletedAt).map((c) => [c.id, c]));
   const byBook = new Map<string, BookCriterionRating[]>();
   for (const rating of ratings) {
+    if (rating.deletedAt) continue;
     const list = byBook.get(rating.bookId) ?? [];
     list.push(rating);
     byBook.set(rating.bookId, list);
@@ -213,6 +214,7 @@ export function buildLocalSemanticSearch(input: LocalSemanticInput): SemanticSea
   const anchors = books.filter((b) => anchorBookIds.includes(b.id));
 
   const queryTerms = new Set(tokens(query));
+  const hasQueryTerms = queryTerms.size > 0;
   for (const anchor of anchors) {
     for (const term of tokens(
       `${anchor.genres.join(' ')} ${anchor.tags.join(' ')} ${anchor.series ?? ''}`,
@@ -224,6 +226,8 @@ export function buildLocalSemanticSearch(input: LocalSemanticInput): SemanticSea
   const items: DiscoveredBook[] = [];
   for (const book of books) {
     if (excluded.has(book.id) || isMuted(book, muted)) continue;
+    // With anchors only (no text query), suggest similar books rather than the anchors themselves.
+    if (!hasQueryTerms && anchorBookIds.includes(book.id)) continue;
     const text = `${book.title} ${book.author} ${book.genres.join(' ')} ${book.tags.join(' ')} ${book.series ?? ''} ${allowNotes ? (book.notes ?? '') : ''}`;
     const bookTerms = new Set(tokens(text));
     const matched = [...queryTerms].filter((t) => bookTerms.has(t));

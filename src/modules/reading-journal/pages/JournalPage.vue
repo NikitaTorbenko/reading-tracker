@@ -51,6 +51,8 @@ function snippet(text: string): string {
       </p>
     </section>
 
+    <p v-if="journal.error" class="error-banner" role="alert">{{ journal.error }}</p>
+
     <section v-if="entries.length === 0" class="empty-state card">
       <div class="placeholder-icon" aria-hidden="true">
         <NotebookPen :size="28" />

@@ -29,6 +29,7 @@ interface BookJournalState {
 export const useJournalStore = defineStore('journal', {
   state: () => ({
     byBook: {} as Record<string, BookJournalState>,
+    error: null as string | null,
   }),
 
   getters: {
@@ -66,9 +67,16 @@ export const useJournalStore = defineStore('journal', {
     },
 
     async loadAllEntries() {
-      const entries = await journalRepository.listEntries();
-      for (const entry of entries) {
-        this.ensureState(entry.bookId).entry = entry;
+      this.error = null;
+      try {
+        const entries = await journalRepository.listEntries();
+        for (const entry of entries) {
+          this.ensureState(entry.bookId).entry = entry;
+        }
+      } catch (error) {
+        this.error =
+          error instanceof Error ? error.message : 'Не удалось загрузить записи дневника.';
+        console.error('[journal] loadAllEntries failed', error);
       }
     },
 

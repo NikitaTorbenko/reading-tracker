@@ -27,8 +27,11 @@ export const appearanceRepository = {
       };
       return appearanceConfigSchema.parse(candidate);
     } catch (error) {
-      console.warn('[appearance] stored config is invalid, using defaults', error);
-      return { ...DEFAULT_APPEARANCE, customColors: { ...DEFAULT_APPEARANCE.customColors } };
+      // Never silently overwrite a malformed stored config with defaults: surface it to the user.
+      console.error('[appearance] stored config is invalid', error);
+      throw new Error(
+        `Сохранённая конфигурация оформления повреждена и не загружена: ${error instanceof Error ? error.message : 'ошибка валидации'}. Существующая запись в базе не изменена.`,
+      );
     }
   },
 
