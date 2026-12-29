@@ -68,17 +68,20 @@ function itemAuthor(item: DiscoveredBook): string {
 }
 
 async function saveSurvey() {
-  await discovery.savePreferences(surveyAnswers.value);
+  const snapshot = await discovery.savePreferences(surveyAnswers.value);
+  if (!snapshot) return;
   surveyAnswers.value = {};
   surveyQuestions.value = discoveryService.selectSurveyQuestions(discovery.snapshots);
 }
 
-async function togglePersonalization(enabled: boolean) {
-  await discovery.updateSettings({ enabled });
+async function togglePersonalization(enabled: boolean, event: Event) {
+  const saved = await discovery.updateSettings({ enabled });
+  if (!saved) (event.target as HTMLInputElement).checked = discovery.settings.enabled;
 }
 
-async function toggleJournalConsent(allowed: boolean) {
-  await discovery.updateSettings({ allowJournalNotes: allowed });
+async function toggleJournalConsent(allowed: boolean, event: Event) {
+  const saved = await discovery.updateSettings({ allowJournalNotes: allowed });
+  if (!saved) (event.target as HTMLInputElement).checked = discovery.settings.allowJournalNotes;
 }
 
 async function updateSurveyInterval(value: string) {
@@ -300,7 +303,7 @@ async function removeMutedSignal(value: string) {
           <input
             type="checkbox"
             :checked="discovery.settings.enabled"
-            @change="togglePersonalization(($event.target as HTMLInputElement).checked)"
+            @change="togglePersonalization(($event.target as HTMLInputElement).checked, $event)"
           />
           <span>Использовать персональные рекомендации (при отключении остаётся обычный поиск)</span>
         </label>
@@ -308,7 +311,7 @@ async function removeMutedSignal(value: string) {
           <input
             type="checkbox"
             :checked="discovery.settings.allowJournalNotes"
-            @change="toggleJournalConsent(($event.target as HTMLInputElement).checked)"
+            @change="toggleJournalConsent(($event.target as HTMLInputElement).checked, $event)"
           />
           <span>
             Отдельное согласие на передачу фрагментов дневниковых заметок в AI-запросы (по умолчанию выключено; без согласия передаются только жанры, оценки и явные предпочтения)

@@ -9,6 +9,20 @@ import type {
   SemanticSearchResult,
 } from '../types/discovery';
 
+async function withError<T>(
+  setError: (message: string | null) => void,
+  action: () => Promise<T>,
+  fallback: string,
+): Promise<T | undefined> {
+  try {
+    return await action();
+  } catch (error) {
+    setError(error instanceof Error ? error.message : fallback);
+    console.error('[discovery] action failed', error);
+    return undefined;
+  }
+}
+
 interface DiscoveryState {
   settings: AiSettings;
   semanticQuery: string;
@@ -79,11 +93,11 @@ export const useDiscoveryStore = defineStore('discovery', {
       const q = (query ?? this.semanticQuery).trim();
       if (!q && this.anchorBookIds.length === 0) return;
       this.semanticQuery = q;
-      await discoveryService.savePendingQuery(q, this.anchorBookIds);
       this.isLoading = true;
       this.error = null;
       this.notice = null;
       try {
+        await discoveryService.savePendingQuery(q, this.anchorBookIds);
         const outcome = await discoveryService.runSemanticSearch(q, this.anchorBookIds);
         this.semanticResult = outcome.result;
         this.notice = outcome.notice ?? null;
@@ -116,38 +130,69 @@ export const useDiscoveryStore = defineStore('discovery', {
     },
 
     async giveFeedback(bookId: string, action: FeedbackAction) {
-      await discoveryService.submitFeedback(bookId, action);
-      this.feedback = [
-        ...this.feedback.filter((f) => f.bookId !== bookId),
-        { bookId, action },
-      ];
-      if (this.recommendations) {
-        this.recommendations = {
-          ...this.recommendations,
-          items: this.recommendations.items.filter((i: DiscoveredBook) => i.bookId !== bookId),
-        };
-      }
-      if (this.semanticResult) {
-        this.semanticResult = {
-          ...this.semanticResult,
-          items: this.semanticResult.items.filter((i: DiscoveredBook) => i.bookId !== bookId),
-        };
-      }
+      await withError(
+        (message) => { this.error = message; },
+        async () => {
+          this.error = null;
+          await discoveryService.submitFeedback(bookId, action);
+          this.feedback = [
+            ...this.feedback.filter((f) => f.bookId !== bookId),
+            { bookId, action },
+          ];
+          if (this.recommendations) {
+            this.recommendations = {
+              ...this.recommendations,
+              items: this.recommendations.items.filter((i: DiscoveredBook) => i.bookId !== bookId),
+            };
+          }
+          if (this.semanticResult) {
+            this.semanticResult = {
+              ...this.semanticResult,
+              items: this.semanticResult.items.filter((i: DiscoveredBook) => i.bookId !== bookId),
+            };
+          }
+        },
+        'Не удалось сохранить отзыв о рекомендации.',
+      );
     },
 
     async updateSettings(patch: Partial<AiSettings>) {
-      this.settings = await discoveryService.updateSettings(patch);
+      return withError(
+        (message) => { this.error = message; },
+        async () => {
+          this.error = null;
+          const next = await discoveryService.updateSettings(patch);
+          this.settings = next;
+          return next;
+        },
+        'Не удалось сохранить настройки персонализации.',
+      );
     },
 
     async savePreferences(answers: Record<string, string>) {
-      const snapshot = await discoveryService.savePreferences(answers);
-      this.snapshots = [...this.snapshots, snapshot];
-      this.settings.lastSurveyAt = snapshot.createdAt;
+      return withError(
+        (message) => { this.error = message; },
+        async () => {
+          this.error = null;
+          const snapshot = await discoveryService.savePreferences(answers);
+          this.snapshots = [...this.snapshots, snapshot];
+          this.settings.lastSurveyAt = snapshot.createdAt;
+          return snapshot;
+        },
+        'Не удалось сохранить снимок предпочтений.',
+      );
     },
 
     async removeSnapshot(id: string) {
-      await discoveryService.removePreferenceSnapshot(id);
-      this.snapshots = this.snapshots.filter((s) => s.id !== id);
+      await withError(
+        (message) => { this.error = message; },
+        async () => {
+          this.error = null;
+          await discoveryService.removePreferenceSnapshot(id);
+          this.snapshots = this.snapshots.filter((s) => s.id !== id);
+        },
+        'Не удалось удалить снимок предпочтений.',
+      );
     },
   },
 });

@@ -100,11 +100,16 @@ function addShelf() {
 async function createRoom() {
   const name = window.prompt('Название новой комнаты', `Комната ${bookshelf.rooms.length + 1}`);
   if (!name || !name.trim()) return;
-  const room = await bookshelf.createRoom({ name: name.trim() });
-  bookshelf.addShelf({ name: 'Нижняя полка', x: 80, y: 420, width: 640 });
-  bookshelf.addShelf({ name: 'Верхняя полка', x: 80, y: 220, width: 640 });
-  bookshelf.commit();
-  return room;
+  try {
+    const room = await bookshelf.createRoom({ name: name.trim() });
+    bookshelf.addShelf({ name: 'Нижняя полка', x: 80, y: 420, width: 640 });
+    bookshelf.addShelf({ name: 'Верхняя полка', x: 80, y: 220, width: 640 });
+    bookshelf.commit();
+    return room;
+  } catch (error) {
+    bookshelf.error = error instanceof Error ? error.message : 'Не удалось создать комнату.';
+    console.error('[rooms] createRoom failed', error);
+  }
 }
 
 async function removeRoom() {
@@ -112,7 +117,12 @@ async function removeRoom() {
   const name = bookshelf.activeRoom?.name ?? 'эту комнату';
   const ok = window.confirm(`Удалить комнату «${name}» и всё её оформление?`);
   if (!ok) return;
-  await bookshelf.deleteRoom(bookshelf.activeRoomId);
+  try {
+    await bookshelf.deleteRoom(bookshelf.activeRoomId);
+  } catch (error) {
+    bookshelf.error = error instanceof Error ? error.message : 'Не удалось удалить комнату.';
+    console.error('[rooms] deleteRoom failed', error);
+  }
 }
 
 async function saveTemplate() {

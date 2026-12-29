@@ -81,7 +81,11 @@ export async function computeReadingStatistics(): Promise<ReadingStatistics> {
 
   const activeBookIds = new Set(books.map((b) => b.id));
   const activeCriteria = criteria.filter((c) => !c.deletedAt);
-  const activeRatings = ratings.filter((r) => !r.deletedAt && activeBookIds.has(r.bookId));
+  const activeReadingDays = readingDays.filter((d) => !d.deletedAt && activeBookIds.has(d.bookId));
+  const activeCriteriaIds = new Set(activeCriteria.map((c) => c.id));
+  const activeRatings = ratings.filter(
+    (r) => !r.deletedAt && activeBookIds.has(r.bookId) && activeCriteriaIds.has(r.criterionId),
+  );
   const activeEntries = entries.filter((e) => !e.deletedAt && activeBookIds.has(e.bookId));
   const activeQuotes = quotes.filter((q) => !q.deletedAt && activeBookIds.has(q.bookId));
   const activeCharacters = characters.filter((c) => !c.deletedAt && activeBookIds.has(c.bookId));
@@ -99,7 +103,7 @@ export async function computeReadingStatistics(): Promise<ReadingStatistics> {
   const pagesRead = finishedBooks.reduce((sum, b) => sum + (b.pages ?? 0), 0);
   const favoriteCount = books.filter((b) => b.favorite).length;
 
-  const distinctDates = new Set<string>(readingDays.map((d) => d.date));
+  const distinctDates = new Set<string>(activeReadingDays.map((d) => d.date));
   for (const entry of activeEntries) {
     if (entry.startDate) distinctDates.add(entry.startDate);
     if (entry.endDate) distinctDates.add(entry.endDate);
@@ -233,7 +237,7 @@ export async function computeReadingStatistics(): Promise<ReadingStatistics> {
     favoriteCount,
     quotesCount: activeQuotes.length,
     charactersCount: activeCharacters.length,
-    explicitReadingDays: readingDays.length,
+    explicitReadingDays: activeReadingDays.length,
     distinctReadingDates: distinctDates.size,
     averageJournalRating,
     averageCriterionScore,

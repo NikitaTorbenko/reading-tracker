@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { calendarRepository } from '../repositories/calendar.repository';
 import { journalRepository } from '../../reading-journal/repositories/journal.repository';
+import { booksRepository } from '../../library/repositories/books.repository';
 import type { CalendarEvent, ReadingDay } from '../types/calendar';
 import type { JournalEntry } from '../../reading-journal/types/journal';
 
@@ -41,12 +42,15 @@ export const useCalendarStore = defineStore('calendar', {
       this.isLoading = true;
       this.error = null;
       try {
-        const [readingDays, entries] = await Promise.all([
+        const [readingDays, entries, books] = await Promise.all([
           calendarRepository.listReadingDays(),
           journalRepository.listEntries(),
+          booksRepository.list(),
         ]);
-        this.readingDays = readingDays;
-        this.entries = entries;
+        const activeBookIds = new Set(books.map((book) => book.id));
+        // Soft-deleted books must not leave ghost events on the calendar or inflate achievements.
+        this.readingDays = readingDays.filter((day) => activeBookIds.has(day.bookId));
+        this.entries = entries.filter((entry) => activeBookIds.has(entry.bookId));
         this.isInitialized = true;
       } catch (error) {
         this.error =

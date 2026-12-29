@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, toRef, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue';
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser';
 import { Camera, X } from 'lucide-vue-next';
 import { isValidIsbn, normalizeIsbn } from '../../book-search/utils/isbn';
@@ -79,9 +79,13 @@ watch(
     if (open) void start();
     else stop();
   },
-  { immediate: true },
+  // 'post' ensures the teleported <video> element exists before getUserMedia starts.
+  { flush: 'post' },
 );
 
+onMounted(() => {
+  if (props.open) void start();
+});
 onBeforeUnmount(stop);
 </script>
 
