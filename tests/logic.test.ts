@@ -30,9 +30,10 @@ import { journalEntryInputSchema } from '../src/modules/reading-journal/schemas/
 import { appearanceConfigSchema } from '../src/modules/customization/schemas/appearance.schema';
 import { DEFAULT_APPEARANCE } from '../src/modules/customization/types/customization';
 import {
-  mapGoogleVolume,
+  mapMetadataDevBook,
   mapOpenLibraryDoc,
   mergeMetadataResults,
+  queryCandidates,
   truncateMetadata,
 } from '../src/modules/book-search/services/metadata.service';
 import {
@@ -417,8 +418,31 @@ test('appearance schema and external metadata truncation protect stored data', (
   assert.deepEqual(truncated.genres, ['Г'.repeat(60)]);
 });
 
-test('external metadata maps Google Books and merges catalogs without duplicates', () => {
-  const isbn = '9781501100079';
+test('external metadata maps metadata.dev, splits title/author queries and merges catalogs', () => {
+  const isbn = '9785171095420';
+  const fromMetadataDev = mapMetadataDevBook(
+    {
+      isbn,
+      title: 'Мистер Мерседес',
+      author: null,
+      description: 'Триллер Стивена Кинга',
+      cover_url: 'https://api.metadata.dev/covers/9785171095420',
+      genres: ['Thriller', 'Crime'],
+      page_count: 544,
+      release_year: 2014,
+      publisher: 'AST',
+      published_date: '2024',
+    },
+    isbn,
+  );
+  assert.equal(fromMetadataDev.source, 'metadatadev');
+  assert.equal(fromMetadataDev.author, 'Неизвестный автор');
+  assert.equal(fromMetadataDev.year, 2024);
+  assert.equal(fromMetadataDev.pages, 544);
+  assert.equal(fromMetadataDev.isbn, isbn);
+  assert.equal(fromMetadataDev.coverUrl, 'https://api.metadata.dev/covers/9785171095420');
+  assert.deepEqual(fromMetadataDev.genres, ['Thriller', 'Crime']);
+
   const fromOpenLibrary = mapOpenLibraryDoc({
     title: 'Мистер Мерседес',
     author_name: ['Stephen King'],
@@ -426,34 +450,22 @@ test('external metadata maps Google Books and merges catalogs without duplicates
     first_publish_year: 2014,
     cover_i: 14653120,
   });
-  const fromGoogle = mapGoogleVolume(
-    {
-      volumeInfo: {
-        title: 'Мистер Мерседес',
-        authors: ['Stephen King'],
-        publisher: 'АСТ',
-        publishedDate: '2018-05-12',
-        pageCount: 480,
-        categories: ['Fiction'],
-        imageLinks: { thumbnail: 'http://books.google.com/books/content?id=abc' },
-        industryIdentifiers: [{ type: 'ISBN_13', identifier: isbn }],
-      },
-    },
-    isbn,
-  );
-  assert.equal(fromGoogle.source, 'googlebooks');
-  assert.equal(fromGoogle.year, 2018);
-  assert.equal(fromGoogle.pages, 480);
-  assert.equal(fromGoogle.isbn, isbn);
-  assert.equal(fromGoogle.coverUrl, 'https://books.google.com/books/content?id=abc');
-  assert.deepEqual(fromGoogle.genres, ['Fiction']);
-  assert.deepEqual(mergeMetadataResults([fromOpenLibrary], [fromGoogle]), [fromOpenLibrary]);
+  const merged = mergeMetadataResults([fromMetadataDev], [fromOpenLibrary]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].author, 'Stephen King');
+  assert.equal(merged[0].year, 2024);
 
-  const other = mapGoogleVolume({
-    volumeInfo: { title: 'Пост сдал', authors: ['Стивен Кинг'], publishedDate: '2022' },
-  });
-  assert.equal(other.year, 2022);
-  assert.equal(mergeMetadataResults([fromOpenLibrary], [other]).length, 2);
+  assert.deepEqual(queryCandidates('Соль и вино Альда Дио'), [
+    { title: 'Соль и вино Альда Дио' },
+    { title: 'Соль и вино', author: 'Альда Дио' },
+    { title: 'Соль', author: 'и вино Альда Дио' },
+    { title: 'Соль и вино Альда', author: 'Дио' },
+  ]);
+  assert.deepEqual(queryCandidates('Мистер Мерседес'), [{ title: 'Мистер Мерседес' }]);
+
+  const other = mapMetadataDevBook({ title: 'Пост сдал', author: 'Стивен Кинг', release_year: 2016 });
+  assert.equal(other.year, 2016);
+  assert.equal(mergeMetadataResults([fromMetadataDev], [other]).length, 2);
 });
 
 test('library facets, filters and sorting keep expected books', () => {

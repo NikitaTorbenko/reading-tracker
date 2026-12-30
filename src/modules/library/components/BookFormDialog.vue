@@ -184,7 +184,7 @@ function removeCover() {
 
 async function applyMetadata(meta: BookMetadata, withCover: boolean) {
   if (!form.title.trim()) form.title = meta.title;
-  if (!form.author.trim()) form.author = meta.author;
+  if (!form.author.trim() && meta.author !== 'Неизвестный автор') form.author = meta.author;
   if (!form.isbn.trim() && meta.isbn) form.isbn = meta.isbn;
   if (!form.publisher.trim() && meta.publisher) form.publisher = meta.publisher;
   if (!form.year.trim() && meta.year) form.year = String(meta.year);
@@ -194,6 +194,9 @@ async function applyMetadata(meta: BookMetadata, withCover: boolean) {
     form.genres = meta.genres.slice(0, 5).join(', ');
   }
   metadataOpen.value = false;
+  if (meta.author === 'Неизвестный автор') {
+    metadataError.value = 'Каталог не указал автора этого издания — проверьте поле «Автор» или поищите по названию и автору.';
+  }
 
   if (withCover && meta.coverUrl && !coverBlob.value) {
     const blob = await metadataService.fetchCoverBlob(meta.coverUrl);
@@ -341,7 +344,7 @@ function onSubmit() {
           </p>
 
           <div v-if="metadataOpen && metadataResults.length > 0" class="metadata-results">
-            <p class="details-block-title">Результаты внешнего поиска (Open Library, Google Books)</p>
+            <p class="details-block-title">Результаты внешнего поиска (metadata.dev, Open Library)</p>
             <ul>
               <li v-for="(meta, index) in metadataResults" :key="`${meta.title}-${index}`">
                 <div>

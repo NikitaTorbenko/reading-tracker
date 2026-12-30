@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { isValidIsbn, normalizeIsbn } from '../utils/isbn';
 import { reportExternalNetworkResult } from '../../../shared/composables/useNetworkStatus';
 
-export type BookMetadataSource = 'openlibrary' | 'googlebooks';
+export type BookMetadataSource = 'metadatadev' | 'openlibrary';
 
 export interface BookMetadata {
   source: BookMetadataSource;
@@ -42,29 +42,21 @@ const searchResponseSchema = z.object({
   docs: z.array(searchDocSchema),
 });
 
-const googleVolumeSchema = z.object({
-  volumeInfo: z.object({
-    title: z.string().min(1),
-    authors: z.array(z.string()).optional(),
-    publisher: z.string().optional(),
-    publishedDate: z.string().optional(),
-    pageCount: z.number().int().positive().optional(),
-    categories: z.array(z.string()).optional(),
-    description: z.string().optional(),
-    imageLinks: z
-      .object({
-        thumbnail: z.string().optional(),
-        smallThumbnail: z.string().optional(),
-      })
-      .optional(),
-    industryIdentifiers: z
-      .array(z.object({ type: z.string(), identifier: z.string() }))
-      .optional(),
-  }),
+const metadataDevBookSchema = z.object({
+  isbn: z.string().nullable().optional(),
+  title: z.string().min(1),
+  author: z.string().nullable().optional(),
+  description: z.string().nullable().optional(),
+  cover_url: z.string().url().nullable().optional(),
+  genres: z.array(z.string()).nullable().optional(),
+  page_count: z.number().int().positive().nullable().optional(),
+  release_year: z.number().int().nullable().optional(),
+  publisher: z.string().nullable().optional(),
+  published_date: z.string().nullable().optional(),
 });
 
-const googleResponseSchema = z.object({
-  items: z.array(googleVolumeSchema).optional(),
+const metadataDevSearchSchema = z.object({
+  books: z.array(metadataDevBookSchema),
 });
 
 function coverUrlFromId(id: number | undefined): string | undefined {
@@ -77,7 +69,6 @@ function coverUrlFromIsbn(isbn: string): string {
 
 function normalizeCoverUrl(url: string | undefined): string | undefined {
   if (!url) return undefined;
-  // Google Books sometimes returns http:// links; upgrade to HTTPS to avoid mixed content.
   const httpsUrl = url.replace(/^http:\/\//, 'https://');
   return /^https:\/\//.test(httpsUrl) ? httpsUrl : undefined;
 }
@@ -108,6 +99,14 @@ export function truncateMetadata(raw: BookMetadata): BookMetadata {
   };
 }
 
+function foldText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
 export function mapOpenLibraryDoc(doc: z.infer<typeof searchDocSchema>): BookMetadata {
   const docIsbn = doc.isbn?.find((v) => isValidIsbn(v));
   return truncateMetadata({
@@ -123,54 +122,93 @@ export function mapOpenLibraryDoc(doc: z.infer<typeof searchDocSchema>): BookMet
   });
 }
 
-export function mapGoogleVolume(
-  volume: z.infer<typeof googleVolumeSchema>,
+export function mapMetadataDevBook(
+  raw: z.infer<typeof metadataDevBookSchema>,
   fallbackIsbn?: string,
 ): BookMetadata {
-  const info = volume.volumeInfo;
   const isbn =
-    info.industryIdentifiers?.find(
-      (id) => /ISBN_13/i.test(id.type) && isValidIsbn(id.identifier),
-    )?.identifier ??
-    info.industryIdentifiers?.find(
-      (id) => /ISBN_10/i.test(id.type) && isValidIsbn(id.identifier),
-    )?.identifier ??
-    fallbackIsbn;
+    raw.isbn && isValidIsbn(raw.isbn)
+      ? normalizeIsbn(raw.isbn)
+      : fallbackIsbn && isValidIsbn(fallbackIsbn)
+        ? normalizeIsbn(fallbackIsbn)
+        : undefined;
   return truncateMetadata({
-    source: 'googlebooks',
-    title: info.title,
-    author: info.authors?.[0] ?? 'Неизвестный автор',
-    isbn: isbn ? normalizeIsbn(isbn) : undefined,
-    publisher: info.publisher,
-    year: yearFromDate(info.publishedDate),
-    pages: info.pageCount,
-    genres: (info.categories ?? []).slice(0, 6),
-    description: limitText(info.description, 2000),
-    coverUrl: normalizeCoverUrl(info.imageLinks?.thumbnail ?? info.imageLinks?.smallThumbnail),
+    source: 'metadatadev',
+    title: raw.title,
+    author: raw.author ?? 'Неизвестный автор',
+    isbn,
+    publisher: raw.publisher ?? undefined,
+    year: yearFromDate(raw.published_date ?? undefined) ?? raw.release_year ?? undefined,
+    pages: raw.page_count ?? undefined,
+    genres: (raw.genres ?? []).slice(0, 6),
+    description: limitText(raw.description ?? undefined, 2000),
+    coverUrl: normalizeCoverUrl(raw.cover_url ?? undefined),
   });
 }
 
-/** Merges provider results, preferring earlier sources and dropping duplicates. */
+/** Splits a free-form query into likely title/author pairs for catalogs that require them. */
+export function queryCandidates(query: string): Array<{ title: string; author?: string }> {
+  const text = query.trim();
+  const words = text.split(/\s+/).filter(Boolean);
+  const candidates: Array<{ title: string; author?: string }> = [{ title: text }];
+  const seen = new Set([`${foldText(text)}|`]);
+  const add = (title: string, author?: string) => {
+    const key = `${foldText(title)}|${foldText(author ?? '')}`;
+    if (!title || seen.has(key)) return;
+    seen.add(key);
+    candidates.push({ title, author });
+  };
+  if (words.length >= 3) {
+    // "Соль и вино Альда Дио" -> title "Соль и вино", author "Альда Дио".
+    add(words.slice(0, -2).join(' '), words.slice(-2).join(' '));
+    // "Дюна Фрэнк Герберт" -> title "Дюна", author "Фрэнк Герберт".
+    add(words[0], words.slice(1).join(' '));
+  }
+  if (words.length >= 3) {
+    // "Пост сдал Стивен Кинг" -> title "Пост сдал", author "Стивен Кинг".
+    add(words.slice(0, -1).join(' '), words.slice(-1).join(' '));
+  }
+  return candidates;
+}
+
+/** Merges provider results, preferring earlier sources and filling blanks from later ones. */
 export function mergeMetadataResults(...groups: BookMetadata[][]): BookMetadata[] {
-  const seen = new Set<string>();
+  const index = new Map<string, BookMetadata>();
   const result: BookMetadata[] = [];
-  const keyOf = (item: BookMetadata) =>
-    `${item.title.toLowerCase().replace(/ё/g, 'е').trim()}|${item.author
-      .toLowerCase()
-      .replace(/ё/g, 'е')
-      .trim()}`;
   for (const group of groups) {
     for (const item of group) {
-      const key = keyOf(item);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      result.push(item);
+      const author = item.author === 'Неизвестный автор' ? '' : foldText(item.author);
+      const key = item.isbn
+        ? `isbn:${item.isbn}|${foldText(item.title)}`
+        : `title:${foldText(item.title)}|${author}`;
+      const existing = index.get(key);
+      if (!existing) {
+        index.set(key, item);
+        result.push(item);
+        continue;
+      }
+      // Same book from another provider: fill missing fields without fabricating values.
+      if (existing.author === 'Неизвестный автор' && item.author !== 'Неизвестный автор') {
+        existing.author = item.author;
+      }
+      existing.isbn ??= item.isbn;
+      existing.publisher ??= item.publisher;
+      existing.year ??= item.year;
+      existing.pages ??= item.pages;
+      existing.description ??= item.description;
+      existing.coverUrl ??= item.coverUrl;
+      for (const genre of item.genres) {
+        if (existing.genres.length >= 6) break;
+        if (!existing.genres.some((g) => foldText(g) === foldText(genre))) {
+          existing.genres.push(genre);
+        }
+      }
     }
   }
   return result;
 }
 
-async function fetchWithTimeout(url: string, timeoutMs = 6000): Promise<Response> {
+async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -195,25 +233,59 @@ async function firstError(settled: PromiseSettledResult<unknown>[]): Promise<voi
   if (rejected) throw rejected.reason;
 }
 
-/** Optional online lookup. Never blocks local library workflows. */
+/**
+ * Optional online lookup. Never blocks local library workflows.
+ * Keyless Google Books API has a global daily quota of 0, so the primary catalog is
+ * api.metadata.dev (CORS-open, covers Russian editions well), with Open Library as fallback.
+ */
 export const metadataService = {
   async fetchByIsbn(rawIsbn: string): Promise<BookMetadata | null> {
     const isbn = normalizeIsbn(rawIsbn);
     if (!isValidIsbn(isbn)) return null;
-    // Open Library has poor coverage of Russian ISBNs, so query several keyless catalogs in parallel.
     const settled = await Promise.allSettled([
+      this.fetchMetadataDevByIsbn(isbn),
       this.fetchOpenLibraryByIsbn(isbn),
-      this.fetchGoogleBooksByIsbn(isbn),
+      this.fetchOpenLibrarySearch(`isbn:${isbn}`, 1),
     ]);
-    const found = settled.find(
-      (item): item is PromiseFulfilledResult<BookMetadata | null> =>
-        item.status === 'fulfilled' && item.value !== null,
-    );
-    if (found) return found.value;
-    if (settled.every((item) => item.status === 'rejected')) {
-      await firstError(settled);
+    const results = [
+      settled[0].status === 'fulfilled' ? settled[0].value : null,
+      settled[1].status === 'fulfilled' ? settled[1].value : null,
+      settled[2].status === 'fulfilled' ? settled[2].value[0] : null,
+    ].filter((v): v is BookMetadata => Boolean(v));
+    if (!results.length) {
+      if (settled.every((item) => item.status === 'rejected')) await firstError(settled);
+      return null;
     }
-    return null;
+    const primary = mergeMetadataResults(results)[0] ?? null;
+    // Some ISBN records omit the author; try an exact-title lookup and use it only if unambiguous.
+    if (primary && primary.author === 'Неизвестный автор') {
+      try {
+        const byTitle = await this.fetchMetadataDevSearch(primary.title);
+        const exactAuthors = new Set(
+          byTitle
+            .filter((item) => foldText(item.title) === foldText(primary.title))
+            .map((item) => item.author)
+            .filter((author) => author !== 'Неизвестный автор'),
+        );
+        if (exactAuthors.size === 1) {
+          primary.author = [...exactAuthors][0]!;
+        }
+      } catch {
+        // Enrichment is optional; keep the verified ISBN record.
+      }
+    }
+    return primary;
+  },
+
+  async fetchMetadataDevByIsbn(isbn: string): Promise<BookMetadata | null> {
+    const response = await fetchWithTimeout(
+      `https://api.metadata.dev/books/${encodeURIComponent(isbn)}`,
+      10000,
+    );
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Сервис метаданных вернул ошибку ${response.status}.`);
+    const parsed = metadataDevBookSchema.safeParse(await response.json());
+    return parsed.success ? mapMetadataDevBook(parsed.data, isbn) : null;
   },
 
   async fetchOpenLibraryByIsbn(isbn: string): Promise<BookMetadata | null> {
@@ -238,19 +310,6 @@ export const metadataService = {
     });
   },
 
-  async fetchGoogleBooksByIsbn(isbn: string): Promise<BookMetadata | null> {
-    const response = await fetchWithTimeout(
-      `https://www.googleapis.com/books/v1/volumes?q=isbn:${encodeURIComponent(isbn)}&maxResults=5`,
-    );
-    if (!response.ok) {
-      if (response.status === 404) return null;
-      throw new Error(`Сервис метаданных вернул ошибку ${response.status}.`);
-    }
-    const parsed = googleResponseSchema.safeParse(await response.json());
-    if (!parsed.success || !parsed.data.items?.length) return null;
-    return mapGoogleVolume(parsed.data.items[0], isbn);
-  },
-
   async search(query: string, limit = 10): Promise<BookMetadata[]> {
     const q = query.trim();
     if (!q) return [];
@@ -259,17 +318,37 @@ export const metadataService = {
       const byIsbn = await this.fetchByIsbn(isbnCandidate);
       return byIsbn ? [byIsbn] : [];
     }
-    const settled = await Promise.allSettled([
+    const tasks: Array<Promise<BookMetadata[]>> = [
       this.fetchOpenLibrarySearch(q, limit),
-      this.fetchGoogleBooksSearch(q, limit),
-    ]);
+      this.fetchMetadataDevSearch(q),
+    ];
+    for (const candidate of queryCandidates(q).slice(1)) {
+      tasks.push(this.fetchMetadataDevSearch(candidate.title, candidate.author));
+    }
+    const settled = await Promise.allSettled(tasks);
     const groups = settled
       .filter((item): item is PromiseFulfilledResult<BookMetadata[]> => item.status === 'fulfilled')
       .map((item) => item.value);
     if (!groups.length) {
       await firstError(settled);
     }
-    return mergeMetadataResults(...groups).slice(0, limit);
+    const words = foldText(q).split(' ').filter(Boolean);
+    const prefix = foldText(q);
+    const score = (item: BookMetadata) => {
+      const title = foldText(item.title);
+      const author = foldText(item.author);
+      const titleHits = words.filter((word) => title.includes(word)).length;
+      const authorHits = words.filter((word) => author.includes(word)).length;
+      return titleHits * 3 + authorHits + (title.startsWith(prefix) ? 5 : 0);
+    };
+    const seen = new Set<string>();
+    const unique = mergeMetadataResults(...groups).filter((item) => {
+      const key = `${foldText(item.title)}|${foldText(item.author)}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    return unique.sort((a, b) => score(b) - score(a)).slice(0, limit);
   },
 
   async fetchOpenLibrarySearch(query: string, limit = 10): Promise<BookMetadata[]> {
@@ -282,17 +361,14 @@ export const metadataService = {
     return parsed.data.docs.map(mapOpenLibraryDoc);
   },
 
-  async fetchGoogleBooksSearch(query: string, limit = 10): Promise<BookMetadata[]> {
-    const response = await fetchWithTimeout(
-      `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=${limit}`,
-    );
-    if (!response.ok) {
-      if (response.status === 404) return [];
-      throw new Error(`Сервис поиска вернул ошибку ${response.status}.`);
-    }
-    const parsed = googleResponseSchema.safeParse(await response.json());
-    if (!parsed.success || !parsed.data.items?.length) return [];
-    return parsed.data.items.map((volume) => mapGoogleVolume(volume));
+  async fetchMetadataDevSearch(title: string, author?: string): Promise<BookMetadata[]> {
+    const params = new URLSearchParams({ title });
+    if (author) params.set('author', author);
+    const response = await fetchWithTimeout(`https://api.metadata.dev/books?${params}`, 10000);
+    if (!response.ok) throw new Error(`Сервис поиска вернул ошибку ${response.status}.`);
+    const parsed = metadataDevSearchSchema.safeParse(await response.json());
+    if (!parsed.success) return [];
+    return parsed.data.books.map((book) => mapMetadataDevBook(book));
   },
 
   /** Downloads an external cover locally so it remains available offline. */
