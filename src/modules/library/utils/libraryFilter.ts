@@ -53,9 +53,45 @@ export function singleFacetOptions(
   return [...values].sort((a, b) => a.localeCompare(b, 'ru'));
 }
 
+/** Lowercase, fold ё→е and diacritics, and treat punctuation as word separators. */
+export function normalizeSearchText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function matchesQuery(book: Book, terms: string[], compactQuery: string): boolean {
+  const fields = [
+    book.title,
+    book.author,
+    book.series ?? '',
+    book.publisher ?? '',
+    book.isbn ?? '',
+    ...book.genres,
+    ...book.tags,
+    book.notes ?? '',
+    book.year == null ? '' : String(book.year),
+  ];
+  const normalized = fields.map(normalizeSearchText).filter(Boolean);
+  const haystack = normalized.join(' ');
+
+  // Whole phrase or compact ISBN ("978-5-17" ↔ "978517"), regardless of field boundaries.
+  const compact = normalized.join('').replace(/\s+/g, '');
+  if (compact.includes(compactQuery)) return true;
+
+  // Multi-word queries match in any order and across different fields.
+  const tokens = haystack.split(' ').filter(Boolean);
+  return terms.every((term) => tokens.some((token) => token.includes(term)));
+}
+
 /** Pure search, faceted filtering and sorting for the library view. */
 export function filterAndSortBooks(books: Book[], filters: LibraryFilters): Book[] {
-  const query = filters.query.trim().toLowerCase();
+  const terms = normalizeSearchText(filters.query).split(' ').filter(Boolean);
+  const compactQuery = terms.join('');
   const result = books.filter((book) => {
     if (filters.status !== 'all' && book.status !== filters.status) return false;
     if (filters.favoritesOnly && !book.favorite) return false;
@@ -64,20 +100,8 @@ export function filterAndSortBooks(books: Book[], filters: LibraryFilters): Book
     if (filters.series && book.series !== filters.series) return false;
     if (filters.publisher && book.publisher !== filters.publisher) return false;
     if (filters.collectionBookIds && !filters.collectionBookIds.has(book.id)) return false;
-    if (!query) return true;
-
-    const haystack = [
-      book.title,
-      book.author,
-      book.series ?? '',
-      book.publisher ?? '',
-      book.isbn ?? '',
-      ...book.genres,
-      ...book.tags,
-    ]
-      .join(' ')
-      .toLowerCase();
-    return haystack.includes(query);
+    if (!terms.length) return true;
+    return matchesQuery(book, terms, compactQuery);
   });
 
   const collator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });

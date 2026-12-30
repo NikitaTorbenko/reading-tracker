@@ -20,6 +20,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   submit: [payload: BookInput];
+  openBook: [id: string];
 }>();
 
 const form = reactive({
@@ -47,6 +48,7 @@ const metadataLoading = ref(false);
 const metadataError = ref<string | null>(null);
 const metadataResults = ref<BookMetadata[]>([]);
 const metadataOpen = ref(false);
+const existingIsbnBook = ref<Book | null>(null);
 const formError = ref<string | null>(null);
 const dialogRef = ref<HTMLElement | null>(null);
 
@@ -82,6 +84,7 @@ function resetForm() {
   metadataError.value = null;
   metadataResults.value = [];
   metadataOpen.value = false;
+  existingIsbnBook.value = null;
   formError.value = null;
   if (fileInput.value) fileInput.value.value = '';
 }
@@ -108,6 +111,7 @@ function fillFromBook(book: Book) {
   metadataError.value = null;
   metadataResults.value = [];
   metadataOpen.value = false;
+  existingIsbnBook.value = null;
   formError.value = null;
   if (fileInput.value) fileInput.value.value = '';
 }
@@ -203,14 +207,23 @@ async function applyMetadata(meta: BookMetadata, withCover: boolean) {
 
 async function lookupByIsbn(isbn: string) {
   form.isbn = isbn;
-  metadataLoading.value = true;
   metadataError.value = null;
+  existingIsbnBook.value = null;
+  const local = library.books.find(
+    (item) => item.id !== props.book?.id && normalizeIsbn(item.isbn ?? '') === isbn,
+  );
+  if (local) {
+    existingIsbnBook.value = local;
+    metadataError.value = `Книга с этим ISBN уже есть в библиотеке: «${local.title}».`;
+    return;
+  }
+  metadataLoading.value = true;
   try {
     const results = await metadataService.search(isbn);
     if (results.length > 0) {
       await applyMetadata(results[0], true);
     } else {
-      metadataError.value = 'Книга по этому ISBN не найдена во внешнем источнике. Заполните данные вручную.';
+      metadataError.value = `ISBN ${isbn} распознан, но в подключённых каталогах издание не найдено. ISBN подставлен — заполните название и автора вручную.`;
     }
   } catch {
     metadataError.value = 'Внешний поиск сейчас недоступен (нужен интернет). Введённые данные сохранены.';
@@ -315,12 +328,20 @@ function onSubmit() {
             </button>
           </div>
           <p v-if="metadataError" class="field-hint" role="status">{{ metadataError }}</p>
+          <button
+            v-if="existingIsbnBook"
+            type="button"
+            class="btn btn-ghost btn-sm"
+            @click="emit('openBook', existingIsbnBook.id)"
+          >
+            Открыть карточку книги
+          </button>
           <p v-if="formError || library.error" class="error-banner" role="alert">
             {{ formError || library.error }}
           </p>
 
           <div v-if="metadataOpen && metadataResults.length > 0" class="metadata-results">
-            <p class="details-block-title">Результаты внешнего поиска (Open Library)</p>
+            <p class="details-block-title">Результаты внешнего поиска (Open Library, Google Books)</p>
             <ul>
               <li v-for="(meta, index) in metadataResults" :key="`${meta.title}-${index}`">
                 <div>

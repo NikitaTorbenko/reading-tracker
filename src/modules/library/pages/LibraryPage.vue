@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { RouterLink } from 'vue-router';
+import { RouterLink, useRouter } from 'vue-router';
 import { BookPlus, Heart, Layers, Pencil, Search, Trash2 } from 'lucide-vue-next';
 import { useLibraryStore } from '../stores/library.store';
 import { useCollectionsStore } from '../stores/collections.store';
@@ -13,6 +13,7 @@ import { useObjectUrl } from '../../../shared/composables/useObjectUrl';
 
 const library = useLibraryStore();
 const collections = useCollectionsStore();
+const router = useRouter();
 const { getUrl } = useObjectUrl();
 
 const dialogOpen = ref(false);
@@ -56,6 +57,11 @@ function openEdit(book: Book) {
 function closeDialog() {
   dialogOpen.value = false;
   editingBook.value = null;
+}
+
+function openBookById(id: string) {
+  closeDialog();
+  void router.push(`/library/${id}`);
 }
 
 async function handleSubmit(payload: BookInput) {
@@ -125,7 +131,7 @@ function statusLabel(status: BookStatus): string {
           :value="library.searchQuery"
           class="input search-input"
           type="search"
-          placeholder="Поиск по названию, автору, серии, жанру, тегу..."
+          placeholder="Поиск по названию, автору, серии, жанру, тегу, заметкам..."
           @input="library.setSearchQuery(($event.target as HTMLInputElement).value)"
         />
       </label>
@@ -320,6 +326,7 @@ function statusLabel(status: BookStatus): string {
       :book="editingBook"
       @close="closeDialog"
       @submit="handleSubmit"
+      @open-book="openBookById"
     />
     <BookCollectionsDialog
       :open="collectionsDialogOpen"

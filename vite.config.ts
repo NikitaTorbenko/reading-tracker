@@ -16,10 +16,13 @@ function offlineShellPlugin(): Plugin {
         '/',
         '/index.html',
         '/manifest.webmanifest',
+        '/favicon.png',
         '/favicon.svg',
         '/icons/icon.svg',
+        '/icons/icon-180.png',
         '/icons/icon-192.png',
         '/icons/icon-512.png',
+        '/icons/icon-maskable-512.png',
       ]);
       for (const fileName of Object.keys(bundle)) {
         if (/\.(js|css|svg|png|woff2?)$/.test(fileName)) {

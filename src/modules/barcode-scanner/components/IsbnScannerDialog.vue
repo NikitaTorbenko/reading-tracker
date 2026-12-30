@@ -44,8 +44,13 @@ async function start() {
       (result) => {
         if (token !== startToken) return;
         if (!result) return;
-        const text = normalizeIsbn(result.getText());
-        if (!isValidIsbn(text)) return;
+        const raw = result.getText();
+        const text = normalizeIsbn(raw);
+        if (!isValidIsbn(text)) {
+          stop();
+          error.value = `Распознан штрихкод «${raw}», но это не ISBN-10/13. Поиск по ISBN невозможен — введите данные вручную или попробуйте другой штрихкод.`;
+          return;
+        }
         stop();
         emit('detected', text);
         emit('close');
@@ -121,6 +126,9 @@ onBeforeUnmount(stop);
 
           <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
           <p v-else class="palette-hint">Наведите камеру на штрихкод на обороте книги.</p>
+          <button v-if="error" type="button" class="btn btn-secondary" @click="start">
+            Сканировать снова
+          </button>
 
           <label v-if="devices.length > 1" class="field">
             <span class="field-label">Камера</span>

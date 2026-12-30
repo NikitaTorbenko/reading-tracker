@@ -29,8 +29,17 @@ import { clampRating, normalizeRating } from '../src/modules/rating-system/utils
 import { journalEntryInputSchema } from '../src/modules/reading-journal/schemas/journal.schema';
 import { appearanceConfigSchema } from '../src/modules/customization/schemas/appearance.schema';
 import { DEFAULT_APPEARANCE } from '../src/modules/customization/types/customization';
-import { truncateMetadata } from '../src/modules/book-search/services/metadata.service';
-import { facetOptions, filterAndSortBooks } from '../src/modules/library/utils/libraryFilter';
+import {
+  mapGoogleVolume,
+  mapOpenLibraryDoc,
+  mergeMetadataResults,
+  truncateMetadata,
+} from '../src/modules/book-search/services/metadata.service';
+import {
+  facetOptions,
+  filterAndSortBooks,
+  normalizeSearchText,
+} from '../src/modules/library/utils/libraryFilter';
 import { collectionInputSchema } from '../src/modules/library/types/collection';
 
 const ts = '2026-01-01T00:00:00.000Z';
@@ -408,6 +417,45 @@ test('appearance schema and external metadata truncation protect stored data', (
   assert.deepEqual(truncated.genres, ['Г'.repeat(60)]);
 });
 
+test('external metadata maps Google Books and merges catalogs without duplicates', () => {
+  const isbn = '9781501100079';
+  const fromOpenLibrary = mapOpenLibraryDoc({
+    title: 'Мистер Мерседес',
+    author_name: ['Stephen King'],
+    isbn: [isbn],
+    first_publish_year: 2014,
+    cover_i: 14653120,
+  });
+  const fromGoogle = mapGoogleVolume(
+    {
+      volumeInfo: {
+        title: 'Мистер Мерседес',
+        authors: ['Stephen King'],
+        publisher: 'АСТ',
+        publishedDate: '2018-05-12',
+        pageCount: 480,
+        categories: ['Fiction'],
+        imageLinks: { thumbnail: 'http://books.google.com/books/content?id=abc' },
+        industryIdentifiers: [{ type: 'ISBN_13', identifier: isbn }],
+      },
+    },
+    isbn,
+  );
+  assert.equal(fromGoogle.source, 'googlebooks');
+  assert.equal(fromGoogle.year, 2018);
+  assert.equal(fromGoogle.pages, 480);
+  assert.equal(fromGoogle.isbn, isbn);
+  assert.equal(fromGoogle.coverUrl, 'https://books.google.com/books/content?id=abc');
+  assert.deepEqual(fromGoogle.genres, ['Fiction']);
+  assert.deepEqual(mergeMetadataResults([fromOpenLibrary], [fromGoogle]), [fromOpenLibrary]);
+
+  const other = mapGoogleVolume({
+    volumeInfo: { title: 'Пост сдал', authors: ['Стивен Кинг'], publishedDate: '2022' },
+  });
+  assert.equal(other.year, 2022);
+  assert.equal(mergeMetadataResults([fromOpenLibrary], [other]).length, 2);
+});
+
 test('library facets, filters and sorting keep expected books', () => {
   const books = [
     book('a', { title: 'Ведьмак', author: 'А. Сапковский', genres: ['Фэнтези'], tags: ['мрачное'], series: 'Ведьмак', publisher: 'АСТ', year: 1993 }),
@@ -437,4 +485,54 @@ test('library facets, filters and sorting keep expected books', () => {
     () => collectionInputSchema.parse({ name: '', sortOrder: 0 }),
     /Too small|>=1 characters/,
   );
+});
+
+test('library search handles ё, punctuation, word order, ISBN, notes and partial words', () => {
+  const books = [
+    book('a', {
+      title: 'Властелин колец',
+      author: 'Дж. Р. Р. Толкин',
+      isbn: '978-5-17-012345-6',
+      publisher: 'АСТ',
+      year: 1993,
+      genres: ['Фэнтези'],
+      tags: ['кольца'],
+      notes: 'Любимые сцены в Мордоре',
+    }),
+    book('b', {
+      title: 'Три товарища',
+      author: 'Эрих Мария Ремарк',
+      genres: ['Научная фантастика'],
+    }),
+    book('c', {
+      title: 'Ёжик в тумане',
+      author: 'Сергей Козлов',
+    }),
+  ];
+  const base = {
+    query: '',
+    status: 'all' as const,
+    favoritesOnly: false,
+    genre: '',
+    tag: '',
+    series: '',
+    publisher: '',
+    sort: 'title_asc' as const,
+  };
+  const ids = (query: string) => filterAndSortBooks(books, { ...base, query }).map((b) => b.id);
+
+  assert.equal(normalizeSearchText('Ёжик Éclair'), 'ежик eclair');
+  assert.deepEqual(ids('толкин властелин'), ['a']); // words in reverse order across fields
+  assert.deepEqual(ids('Дж.Р.Р. Толкин'), ['a']); // punctuation and spacing
+  assert.deepEqual(ids('властелин    колец'), ['a']); // extra whitespace
+  assert.deepEqual(ids('9785170123456'), ['a']); // ISBN without hyphens
+  assert.deepEqual(ids('978-5-17'), ['a']); // ISBN prefix with hyphens
+  assert.deepEqual(ids('мордор'), ['a']); // notes
+  assert.deepEqual(ids('1993'), ['a']); // year
+  assert.deepEqual(ids('ёжик'), ['c']);
+  assert.deepEqual(ids('ежик'), ['c']); // ё/е equivalence
+  assert.deepEqual(ids('научная-фантастика'), ['b']); // hyphenated phrase
+  assert.deepEqual(ids('ведьм'), []); // partial word still requires a match
+  assert.deepEqual(ids('товарищ'), ['b']); // partial word matches
+  assert.deepEqual(ids('толкин ремарк'), []); // every term must match
 });
